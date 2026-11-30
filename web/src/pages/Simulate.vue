@@ -110,6 +110,12 @@ const levels = computed(() => {
   })
 })
 
+// dungeon run time (ns) as m:ss
+function clock(ns) {
+  const sec = Math.round(ns / 1e9)
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`
+}
+
 // ---- export
 function summary() {
   const r = ran.value
@@ -149,7 +155,22 @@ function summary() {
           <div><el-tooltip :content="t('掉落按买一价（直接卖给收购单）、消耗品按卖一价（直接从卖单买）算：不挂单、即买即卖时实际到手的利润')" placement="top"><span class="hint">{{ t("利润（下限）") }}</span></el-tooltip><div style="font-size: 22px">{{ perDay(res.mean.profitPerHour) }}{{ t("/天") }} <span class="muted">{{ ci(res.mean, "profitPerHour", v => money(v * 24)) }}</span></div></div>
           <div><el-tooltip :content="t('掉落和消耗品都按买一价和卖一价的中间价算：大致是挂单买卖、等成交时的利润')" placement="top"><span class="hint">{{ t("利润（中值）") }}</span></el-tooltip><div style="font-size: 22px">{{ perDay(res.mean.profitMidpointPerHour) }}{{ t("/天") }}</div></div>
           <div>{{ t("经验") }}<div style="font-size: 22px">{{ int(res.mean.xpPerHour) }}{{ t("/小时") }}</div></div>
-          <div>{{ t("遭遇") }}<div style="font-size: 22px">{{ res.mean.encountersPerHour.toFixed(1) }}{{ t("/小时") }}</div></div>
+          <div>
+            <el-tooltip v-if="res.mean.dungeonTimes" placement="top">
+              <template #content>
+                <template v-if="res.mean.dungeonTimes.completed">
+                  <div>{{ t("通关 {n} 次，失败 {f} 次（{s} 次模拟合计）", { n: int(res.mean.dungeonTimes.completed), f: int(res.mean.dungeonTimes.failed), s: ran.seeds }) }}</div>
+                  <div>{{ t("最短完成时间") }}{{ t("：") }}{{ clock(res.mean.dungeonTimes.min) }}</div>
+                  <div>{{ t("最长完成时间") }}{{ t("：") }}{{ clock(res.mean.dungeonTimes.max) }}</div>
+                  <div>{{ t("平均完成时间") }}{{ t("：") }}{{ clock(res.mean.dungeonTimes.avg) }}</div>
+                </template>
+                <div v-else>{{ t("没有通关过（失败 {f} 次）", { f: int(res.mean.dungeonTimes.failed) }) }}</div>
+              </template>
+              <span class="hint">{{ t("遭遇") }}</span>
+            </el-tooltip>
+            <template v-else>{{ t("遭遇") }}</template>
+            <div style="font-size: 22px">{{ res.mean.encountersPerHour.toFixed(1) }}{{ t("/小时") }}</div>
+          </div>
           <div>{{ t("死亡") }}<div style="font-size: 22px"><span :class="{ bad: res.mean.deathsPerHour > 0 }">{{ res.mean.deathsPerHour.toFixed(2) }}{{ t("/小时") }}</span> <span class="muted">{{ ci(res.mean, "deathsPerHour") }}</span></div></div>
         </div>
       </el-card>

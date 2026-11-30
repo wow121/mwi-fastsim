@@ -99,11 +99,28 @@ export function skillPools(m, body) {
   })
 }
 
+/** Dungeon runs over all seeds: completed / failed counts and the completed runs' shortest / longest / average time (ns);
+ *  null outside dungeons or before the engine reported max / total times. */
+function dungeonTimes(results) {
+  if (!results[0]?.isDungeon || results[0].maxDungeonTime === undefined) return null
+  let n = 0, failed = 0, total = 0, min = Infinity, max = 0
+  for (const r of results) {
+    failed += Number(r.dungeonsFailed || 0)
+    const c = Number(r.dungeonsCompleted || 0)
+    if (!c) continue
+    n += c
+    total += Number(r.totalDungeonTime || 0)
+    min = Math.min(min, Number(r.minDungenonTime))
+    max = Math.max(max, Number(r.maxDungeonTime))
+  }
+  return n ? { completed: n, failed, min, max, avg: total / n } : { completed: 0, failed }
+}
+
 /** /api/simulate: mean metrics over seeds + the first run's detail. */
 export async function simulate(st, body) {
   const { members, target, hours = 24, seeds = 4, extra } = body
   const list = seedList(Number(body.seedBase || 20260923), seeds)
-  const runs = await Promise.all(list.map((seed, i) => st.ev.runOnce(members, target, { hours, seed, extra, detail: i === 0 })))
+  const runs = await Promise.all(list.map((seed, i) => st.ev.runOnce(members, target, { hours, seed, extra, detail: i === 0, keep: true })))
   const per = runs.map(r => r.metrics)
   const avg = get => per.reduce((a, x) => a + get(x), 0) / per.length
   const first = runs[0].result
@@ -116,6 +133,7 @@ export async function simulate(st, body) {
       encountersPerHour: avg(x => x.encountersPerHour),
       players: members.map((_, i) => Object.fromEntries(Object.keys(per[0].players[i]).map(k => [k, avg(x => x.players[i][k])]))),
       ci: spread(per, SPREAD_KEYS),
+      dungeonTimes: dungeonTimes(runs.map(r => r.result)),
     },
     detail: {
       result: first,

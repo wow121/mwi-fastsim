@@ -63,6 +63,9 @@ pub struct SimResult {
     pub number_of_players: f64,
     pub max_enrage_stack: f64,
     pub min_dungeon_time: f64,
+    /// longest and summed time of the completed dungeon runs (first wave spawn to last kill)
+    pub max_dungeon_time: f64,
+    pub total_dungeon_time: f64,
     pub last_dungeon_finish_time: f64,
     pub last_encounter_finish_time: f64,
     /// (simulationTime, wave)
@@ -122,6 +125,8 @@ impl SimResult {
             number_of_players: n_players as f64,
             max_enrage_stack: 0.0,
             min_dungeon_time: 0.0,
+            max_dungeon_time: 0.0,
+            total_dungeon_time: 0.0,
             last_dungeon_finish_time: 0.0,
             last_encounter_finish_time: 0.0,
             wipe_events: Vec::new(),
@@ -188,6 +193,10 @@ impl SimResult {
             if self.min_dungeon_time == 0.0 || self.min_dungeon_time > a {
                 self.min_dungeon_time = a;
             }
+            if self.max_dungeon_time < a {
+                self.max_dungeon_time = a;
+            }
+            self.total_dungeon_time += a;
         }
     }
 
@@ -399,6 +408,8 @@ impl SimResult {
         o.insert("numberOfPlayers".into(), n(self.number_of_players));
         o.insert("maxEnrageStack".into(), n(self.max_enrage_stack));
         o.insert("minDungenonTime".into(), n(self.min_dungeon_time));
+        o.insert("maxDungeonTime".into(), n(self.max_dungeon_time));
+        o.insert("totalDungeonTime".into(), n(self.total_dungeon_time));
         o.insert("dungeonTerminalTrackingVersion".into(), n(1.0));
         o.insert("lastDungeonFinishTime".into(), n(self.last_dungeon_finish_time));
         o.insert("lastEncounterFinishTime".into(), n(self.last_encounter_finish_time));
