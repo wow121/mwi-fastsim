@@ -69,6 +69,13 @@ pub struct Details {
     pub total_nature_res: f64,
     pub total_fire_res: f64,
     pub total_threat: f64,
+    /// ratio of the `expose` buff (provoke): enemies attacking this unit lose armor / resistances
+    pub expose: f64,
+    /// dragonbreath: accuracy and max damage from the attack level (with accuracy / damage buffs),
+    /// extra resistance from `dragonbreath_resistance` (dragon scale coffee)
+    pub breath_acc: f64,
+    pub breath_max: f64,
+    pub breath_res: f64,
 }
 
 impl Default for Details {
@@ -88,6 +95,10 @@ impl Default for Details {
             total_nature_res: 0.4,
             total_fire_res: 0.4,
             total_threat: 100.0,
+            expose: 0.0,
+            breath_acc: 11.0,
+            breath_max: 11.0,
+            breath_res: 0.0,
         }
     }
 }
@@ -131,6 +142,7 @@ pub struct MonsterTemplate {
     pub abilities: Vec<(String, f64, f64)>,
     /// `isBoss` of the monster data (trigger condition boss_status)
     pub is_boss: bool,
+    pub tier_scaling: TierScaling,
 }
 
 impl MonsterTemplate {
@@ -196,6 +208,7 @@ impl MonsterTemplate {
             data_attack_interval: num(&cd, "attackInterval"),
             abilities,
             is_boss: m.get("isBoss").and_then(Value::as_bool).unwrap_or(false),
+            tier_scaling: gd.tier_scaling,
         })
     }
 }
@@ -470,6 +483,7 @@ impl Unit {
                 has_multiplier_skill: false,
                 multiplier_skill: None,
                 multiplier_per_level: 0.0,
+                per_damage: false,
             };
             self.add_candidate(&t, f64::NEG_INFINITY, true);
         }
@@ -521,15 +535,22 @@ impl Unit {
                 room_level,
             } => {
                 let tier = *tier;
+                let ts = tpl.tier_scaling;
                 let i = 1.0 + 0.25 * tier;
                 let a = 1.0 + 0.15 * tier;
+                let st = 1.0 + ts.stamina * tier;
                 let n = 20.0 * tier;
                 let o = *room_level / 100.0;
                 for k in 0..7 {
-                    let mult = if k == 4 { a } else { i };
+                    // SKILLS order: stamina 0, defense 4
+                    let mult = match k {
+                        0 => st,
+                        4 => a,
+                        _ => i,
+                    };
                     self.base_level[k] = mult * (tpl.data_levels[k] + n) * o;
                 }
-                let s = 1.0 + 0.5 * tier;
+                let s = 1.0 + ts.exp_a * tier + ts.exp_b * tier * (tier - 1.0);
                 let l = 5.0 * tier;
                 self.experience = s * (tpl.data_experience + l);
                 self.style = tpl.style;
@@ -683,6 +704,10 @@ impl Unit {
             v += r * b_ratio;
         }
         self.d.total_fire_res = v;
+        self.d.expose = bk.boost(bt::EXPOSE).0;
+        self.d.breath_acc = (10.0 + att) * (1.0 + n) * (1.0 + i);
+        self.d.breath_max = (10.0 + att) * (1.0 + o) * (1.0 + a);
+        self.d.breath_res = bk.boost(bt::DRAGONBREATH_RESISTANCE).1;
         let nb = bk.boost(bt::HP_REGEN);
         self.s[HP_REGEN] += self.s[HP_REGEN] * nb.0;
         self.s[HP_REGEN] += nb.1;
@@ -749,7 +774,10 @@ impl Unit {
         t
     }
 
-    pub fn reset_cooldowns(&mut self, e: f64, rng: &mut js::Rng) {
+    /// `rules2`: combat rules 2 (dragon-planet update, test server 2026-12) outside the labyrinth: a monster's
+    /// first cast of each ability comes at 30–70 % of its cooldown (auras, frenzy, invincible, promote,
+    /// revive 10–40 %) instead of 50–100 %.
+    pub fn reset_cooldowns(&mut self, e: f64, rng: &mut js::Rng, rules2: bool) {
         for f in self.food.iter_mut().flatten() {
             f.last_used = MIN_SAFE_INTEGER;
         }
@@ -766,19 +794,24 @@ impl Unit {
                 if t > 0.0 {
                     a = (a * 100.0) / (100.0 + t);
                 }
-                ab.last_used = e - (a * 0.5).floor() + (rng.next() * a * 0.5).floor();
+                if rules2 {
+                    let (lo, hi) = if ab.def.early_first_use { (0.1, 0.4) } else { (0.3, 0.7) };
+                    ab.last_used = e - (a * (1.0 - lo)).floor() + (rng.next() * a * (hi - lo)).floor();
+                } else {
+                    ab.last_used = e - (a * 0.5).floor() + (rng.next() * a * 0.5).floor();
+                }
             }
         }
     }
 
     /// `reset(e)`
-    pub fn reset(&mut self, e: f64, rng: &mut js::Rng) {
+    pub fn reset(&mut self, e: f64, rng: &mut js::Rng, rules2: bool) {
         let _prof = crate::prof::start("unit.reset");
         self.clear_ccs();
         if e == 0.0 || !self.is_player {
             self.clear_buffs();
             self.update();
-            self.reset_cooldowns(e, rng);
+            self.reset_cooldowns(e, rng, rules2);
         } else {
             self.remove_expired(e);
             self.update();
@@ -790,7 +823,7 @@ impl Unit {
 
 pub const MIN_SAFE_INTEGER: f64 = -9007199254740991.0;
 
-const N_BUCKETS: usize = 40;
+const N_BUCKETS: usize = 42;
 
 struct Buckets {
     lists: [smallvec::SmallVec<[(f64, f64); 2]>; N_BUCKETS],
@@ -855,6 +888,7 @@ mod tests {
             has_multiplier_skill: false,
             multiplier_skill: None,
             multiplier_per_level: 0.0,
+            per_damage: false,
         }
     }
 

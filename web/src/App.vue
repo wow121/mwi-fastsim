@@ -172,10 +172,7 @@ if (lastSeen.value === null) {
       </el-menu>
       <div class="muted" style="padding: 12px 16px; line-height: 1.8">
         <div v-if="store.engine">{{ t("引擎：{engine} · {n} 线程", { engine: engineLabel(store.engine), n: store.engine.threads }) }}</div>
-        <div v-if="store.engine">{{ t("游戏数据：") }}{{ store.engine.gameVersion }}{{ store.engine.bundled ? t("（内置）") : "" }}</div>
-        <div v-if="store.engine?.testAvailable" :title="t('测试服的游戏数据，有腰带和符石，用来提前算它们的收益。正式服同步来的数据照常保存，关掉就换回去。')">
-          <el-switch :model-value="!!store.engine.test" :loading="switchingData" :active-text="t('测试服数据')" size="small" @change="switchTestData" />
-        </div>
+        <div v-if="store.engine">{{ t("游戏数据：") }}{{ store.engine.gameVersion }}{{ store.engine.test ? t("（测试服）") : store.engine.bundled ? t("（内置）") : "" }}</div>
         <div v-if="store.market">{{ t("市场价：") }}{{ timeOnly(store.market.timestamp * 1000) }}</div>
         <div v-if="store.team.syncedAt">{{ t("同步：") }}{{ dateTime(store.team.syncedAt) }}</div>
         <el-switch v-model="dark" :active-text="t('深色')" @change="applyDark" size="small" />
@@ -194,6 +191,16 @@ if (lastSeen.value === null) {
       </div>
     </el-aside>
     <el-main style="padding: 0">
+      <!-- master switch, top right: every page runs on the chosen game data; the team is the same for both -->
+      <div v-if="store.engine?.testAvailable" class="data-bar" :class="{ 'is-test': store.engine.test }">
+        <span :title="t('所有页面都用这里选的游戏数据计算，队伍数据两边共用。测试服有新物品、新地图、新机制，用来提前算；正式服同步来的数据照常保存。队伍里有当前数据没有的物品或技能时，计算时跳过。')">
+          {{ t("游戏数据：") }}{{ store.engine.gameVersion }}
+        </span>
+        <el-radio-group :model-value="store.engine.test ? 'test' : 'live'" :disabled="switchingData" @change="v => switchTestData(v === 'test')">
+          <el-radio-button value="live">{{ t("正式服") }}</el-radio-button>
+          <el-radio-button value="test">{{ t("测试服") }}</el-radio-button>
+        </el-radio-group>
+      </div>
       <el-card v-if="noData" class="page" style="margin: 16px">
         <h3 style="margin-top: 0">{{ t("第一次使用：先读取游戏数据") }}</h3>
         <ol style="line-height: 2">

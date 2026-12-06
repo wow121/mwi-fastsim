@@ -1,7 +1,7 @@
 // Compiles a worker payload ("start_simulation" message) into the scenario format the Rust
 // engine runs, from the game data (`game`, see game.mjs). No Node APIs: shared by the local server
 // and the browser build.
-import { ABILITY_ALIASES, EXTRA_ABILITIES, extraBuffs, sealBuffs, generatePermanentBuffs, labyrinthBuffs, labyrinthUpgradeBuffs, playerFromDTO, zoneBuffs } from "./game.mjs"
+import { ABILITY_ALIASES, EXTRA_ABILITIES, extraBuffs, sealBuffs, generatePermanentBuffs, labyrinthBuffs, labyrinthUpgradeBuffs, combatRules, playerFromDTO, tierScaling, zoneBuffs } from "./game.mjs"
 
 export const PLAYER_KEYS = [
   "stabAccuracy", "slashAccuracy", "smashAccuracy", "rangedAccuracy", "magicAccuracy",
@@ -141,5 +141,7 @@ export function exportGameData(game) {
     monsters: maps.combatMonsterDetailMap,
     combatStyles: maps.combatStyleDetailMap,
     triggerDependencies: maps.combatTriggerDependencyDetailMap,
+    tierScaling: tierScaling(maps),
+    combatRules: combatRules(maps),
   }
 }

@@ -78,7 +78,7 @@ const setStart = (j, f, v) => {
 const setTarget = (j, f, v) => (target.value = setLine(target.value, j, f, v, { hrid: "", min: 1 }))
 
 function params() {
-  if (!mods.value.length) return ElMessage.warning(t("游戏数据里没有符石（打开左侧栏的「测试服数据」）"))
+  if (!mods.value.length) return ElMessage.warning(t("游戏数据里没有符石（在右上角切到「测试服」）"))
   if (!target.value.length) return ElMessage.warning(t("请填写目标词条"))
   return {
     start: start.value,
@@ -113,7 +113,7 @@ const gradeOdds = computed(() => {
 <template>
   <div class="page">
     <h2>{{ t("符石洗练") }}</h2>
-    <el-alert v-if="!mods.length" type="info" :closable="false" style="margin-bottom: 12px" :title="t('游戏数据里没有符石（打开左侧栏的「测试服数据」）')" />
+    <el-alert v-if="!mods.length" type="info" :closable="false" style="margin-bottom: 12px" :title="t('游戏数据里没有符石（在右上角切到「测试服」）')" />
     <p class="muted">{{ t("从现有符石洗到目标词条，比较各种洗法（用哪种宝珠凑类型、提品级，什么时候锁定，洗出的结果要不要）的期望花费，给出最便宜的做法和一次典型的洗练过程。") }}</p>
 
     <el-card>

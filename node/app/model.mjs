@@ -1,7 +1,7 @@
 // Team model: the site's player config ("simulator" store players) -> worker payload.
 // Ported from the site's playerMapper (`ra`, `oa`) and CombatHeader (`lt`, `ps`, `lA`).
 
-import { playerStats } from "./game.mjs"
+import { abilityDef, playerStats } from "./game.mjs"
 import { zh } from "./i18n.mjs"
 import { t } from "./lang.mjs"
 
@@ -131,10 +131,13 @@ export function playerDTO(m, cfg, index) {
   if (cfg.seals?.length) dto.seals = [...cfg.seals]
   const slots = consumableSlots(m, dto)
   const tm = cfg.triggerMap ?? {}
+  // like equipment: food / drinks / abilities missing from the game data in use (the team is shared
+  // between the live and the test-server data) are skipped
+  const item = h => (h && m.$e.itemDetailMap[h] ? h : "")
   for (let l = 0; l < 3; l++) {
-    const f = cfg.food?.[l] || ""
+    const f = item(cfg.food?.[l])
     if (f && l < slots.food) dto.food[l] = { hrid: f, triggers: triggersFor(m, tm, f) }
-    const d = cfg.drinks?.[l] || ""
+    const d = item(cfg.drinks?.[l])
     if (d && l < slots.drinks) dto.drinks[l] = { hrid: d, triggers: triggersFor(m, tm, d) }
   }
   const req = m.$e.abilitySlotsLevelRequirementList || []
@@ -142,7 +145,7 @@ export function playerDTO(m, cfg, index) {
     const a = cfg.abilities?.[l] ?? { abilityHrid: "", level: 1 }
     const hrid = a.abilityHrid || ""
     const level = Number(a.level ?? 1)
-    if (hrid && Number.isFinite(level) && level > 0 && lv.intelligence >= (req[l + 1] ?? 0))
+    if (hrid && abilityDef(m.$e, hrid) && Number.isFinite(level) && level > 0 && lv.intelligence >= (req[l + 1] ?? 0))
       dto.abilities[l] = { hrid, level, triggers: triggersFor(m, tm, hrid) }
   }
   return dto

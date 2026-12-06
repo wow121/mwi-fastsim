@@ -37,7 +37,7 @@ export const DEFAULT_GRADE_WEIGHTS = [32, 16, 8, 4, 2, 1]
 export function talismanModel(maps, typeHrid = "/talisman_types/combat", opts = {}) {
   const info = maps.talismanInfo
   const mods = Object.values(maps.talismanModifierDetailMap || {}).filter(d => d.talismanTypeHrid === typeHrid)
-  if (!info || !mods.length) throw new Error(t("游戏数据里没有符石（打开左侧栏的「测试服数据」）"))
+  if (!info || !mods.length) throw new Error(t("游戏数据里没有符石（在右上角切到「测试服」）"))
   const rr = info.rerollInputMap || {}
   const mode = h => rr[h] || {}
   const at = mode(ORBS.attune)

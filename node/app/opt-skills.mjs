@@ -4,6 +4,7 @@
 // Coordinate descent over members; successive halving per member.
 import { confirmAdaptive, confirmWork, halving, halvingWork, nestedApi, DEFAULT_STAGES } from "./search.mjs"
 import { OBJECTIVE_FORMATS, paired, seedList } from "./evaluator.mjs"
+import { tierScaling } from "./game.mjs"
 import { zh } from "./i18n.mjs"
 import { getLang, SEP, t } from "./lang.mjs"
 import { optimizeConsumables } from "./opt-consumables.mjs"
@@ -58,7 +59,7 @@ function configKey(m, cfg) {
 function monsterHp(m, hrid, tier) {
   const cd = m.$e.combatMonsterDetailMap[hrid]?.combatDetails || {}
   const cs = cd.combatStats || {}
-  const st = (1 + 0.25 * tier) * (Number(cd.staminaLevel || 0) + 20 * tier)
+  const st = (1 + tierScaling(m.$e).stamina * tier) * (Number(cd.staminaLevel || 0) + 20 * tier)
   return Math.floor((10 * (10 + st) + Number(cs.maxHitpoints || 0)) * (1 + Number(cs.maxHitpointsRatio || 0)))
 }
 

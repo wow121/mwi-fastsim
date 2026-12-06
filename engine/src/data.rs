@@ -11,6 +11,11 @@ pub fn num(v: &Value, key: &str) -> f64 {
     }
 }
 
+/// `num`, but 0 for a missing key (fields newer game data added).
+pub fn num0(v: &Value, key: &str) -> f64 {
+    if v.get(key).is_some() { num(v, key) } else { 0.0 }
+}
+
 pub fn to_num(x: &Value) -> f64 {
     match x {
         Value::Null => 0.0,
@@ -43,7 +48,29 @@ pub fn string(v: &Value, key: &str) -> String {
 
 /// Game data needed by the engine, exported by `node/compile.mjs` from the site's worker
 /// after any game-data envelope has been applied.
+/// Difficulty-tier scaling of monsters (the client's `getScaledCombatDetails` / `getScaledExperience`):
+/// stamina level × (1 + stamina·T), experience × (1 + exp_a·T + exp_b·T·(T−1)). Not in the game data itself:
+/// `tierScaling` of the exported game data (game.mjs `tierScaling`), else the values before the
+/// dragon-planet update.
+#[derive(Clone, Copy, Debug)]
+pub struct TierScaling {
+    pub stamina: f64,
+    pub exp_a: f64,
+    pub exp_b: f64,
+}
+
+impl Default for TierScaling {
+    fn default() -> Self {
+        TierScaling { stamina: 0.25, exp_a: 0.5, exp_b: 0.0 }
+    }
+}
+
 pub struct GameData {
+    pub tier_scaling: TierScaling,
+    /// `combatRules` of the exported game data (game.mjs): 2 = the dragon-planet update (test server
+    /// 2026-12): first casts at 30–70 % of the cooldown, smite by max HP, thorns / retaliation crit,
+    /// fortify per attack (3 stacks), provoke's expose
+    pub rules_v2: bool,
     pub abilities: HashMap<String, Value>,
     pub ability_aliases: HashMap<String, String>,
     pub monsters: HashMap<String, Value>,
@@ -86,7 +113,18 @@ impl GameData {
                 d.get("isSingleTarget").and_then(|x| x.as_bool()).unwrap_or(false),
             );
         }
+        let d = TierScaling::default();
+        let ts = v.get("tierScaling").cloned().unwrap_or(Value::Null);
+        let f = |k: &str, def: f64| ts.get(k).and_then(Value::as_f64).unwrap_or(def);
+        let tier_scaling = TierScaling {
+            stamina: f("stamina", d.stamina),
+            exp_a: f("expA", d.exp_a),
+            exp_b: f("expB", d.exp_b),
+        };
+        let rules_v2 = v.get("combatRules").and_then(Value::as_f64).unwrap_or(1.0) >= 2.0;
         Ok(GameData {
+            tier_scaling,
+            rules_v2,
             abilities,
             ability_aliases,
             monsters,
@@ -186,6 +224,8 @@ pub const BUFF_TYPE_NAMES: &[&str] = &[
     "/buff_types/threat",
     "/buff_types/retaliation",
     "/buff_types/tenacity",
+    "/buff_types/expose",
+    "/buff_types/dragonbreath_resistance",
 ];
 
 pub mod bt {
@@ -223,6 +263,8 @@ pub mod bt {
     pub const THREAT: u32 = 37;
     pub const RETALIATION: u32 = 38;
     pub const TENACITY: u32 = 39;
+    pub const EXPOSE: u32 = 40;
+    pub const DRAGONBREATH_RESISTANCE: u32 = 41;
 }
 
 pub const SKILLS: [&str; 7] = [
@@ -246,6 +288,8 @@ pub enum Style {
     Smash,
     Ranged,
     Magic,
+    /// dragons' charged breath (test server 2026-12): attack level against defense level
+    Dragonbreath,
     Other,
 }
 
@@ -257,6 +301,7 @@ impl Style {
             "/combat_styles/smash" => Style::Smash,
             "/combat_styles/ranged" => Style::Ranged,
             "/combat_styles/magic" => Style::Magic,
+            "/combat_styles/dragonbreath" => Style::Dragonbreath,
             _ => Style::Other,
         }
     }
@@ -268,6 +313,8 @@ pub enum DType {
     Water,
     Nature,
     Fire,
+    /// reduced by the overall resistance (+ dragonbreath resistance)
+    Dragonbreath,
     Other,
 }
 
@@ -278,6 +325,7 @@ impl DType {
             "/damage_types/water" => DType::Water,
             "/damage_types/nature" => DType::Nature,
             "/damage_types/fire" => DType::Fire,
+            "/damage_types/dragonbreath" => DType::Dragonbreath,
             _ => DType::Other,
         }
     }
@@ -295,6 +343,9 @@ pub struct BuffTemplate {
     /// index into SKILLS when the hrid names one of them
     pub multiplier_skill: Option<usize>,
     pub multiplier_per_level: f64,
+    /// `isPerDamageDealt` (shield bash, test server 2026-12): the flat boost is per point of damage the
+    /// cast's damage effect dealt
+    pub per_damage: bool,
 }
 
 impl BuffTemplate {
@@ -322,6 +373,7 @@ impl BuffTemplate {
             has_multiplier_skill: !mskill.is_empty(),
             multiplier_skill: mskill.split('/').nth(2).and_then(skill_index),
             multiplier_per_level: mper,
+            per_damage: matches!(def.get("isPerDamageDealt"), Some(Value::Bool(true))),
         }
     }
 }
@@ -361,6 +413,8 @@ pub struct Effect {
     pub dot_ratio: f64,
     pub dot_duration: f64,
     pub armor_damage_ratio: f64,
+    /// extra damage × the caster's overall resistance (shield bash, test server 2026-12)
+    pub overall_res_damage_ratio: f64,
     pub hp_drain_ratio: f64,
     pub pierce_chance: f64,
     pub blind_chance: f64,
@@ -396,6 +450,8 @@ pub enum Cond {
     SilenceStatus,
     /// not in the combat-sim site's engine: true for monsters whose data has `isBoss`
     BossStatus,
+    /// a charged ability (dragonbreath) is being charged
+    ChargingStatus,
     NumberOfActiveUnits,
     NumberOfDeadUnits,
     LowestHpPercentage,
@@ -427,7 +483,7 @@ const EXACT_BUFF_CONDS: &[&str] = &[
     "fierce_aura", "invincible_armor", "invincible_fire_resistance",
     "invincible_nature_resistance", "invincible_water_resistance", "provoke", "taunt",
     "crippling_slash", "mana_spring", "retribution", "fracturing_impact", "maim", "curse",
-    "weaken",
+    "weaken", "dragon_scale_coffee",
 ];
 
 pub const PREFIX_BUFF_CONDS: &[&str] = &[
@@ -475,6 +531,7 @@ impl Trigger {
                 "/combat_trigger_conditions/blind_status" => Cond::BlindStatus,
                 "/combat_trigger_conditions/silence_status" => Cond::SilenceStatus,
                 "/combat_trigger_conditions/boss_status" => Cond::BossStatus,
+                "/combat_trigger_conditions/charging_status" => Cond::ChargingStatus,
                 "/combat_trigger_conditions/number_of_active_units" => Cond::NumberOfActiveUnits,
                 "/combat_trigger_conditions/number_of_dead_units" => Cond::NumberOfDeadUnits,
                 "/combat_trigger_conditions/lowest_hp_percentage" => Cond::LowestHpPercentage,
@@ -506,6 +563,11 @@ pub struct AbilityDef {
     pub cooldown: f64,
     pub cast: f64,
     pub is_special: bool,
+    /// auras, frenzy, invincible, promote, revive: a monster's first cast comes earlier (combat rules 2)
+    pub early_first_use: bool,
+    /// `isCharged` (dragonbreath): the cast is a charge of fixed length (no cast speed); the target's
+    /// `charging_status` trigger condition sees it
+    pub is_charged: bool,
     pub effects: Vec<Effect>,
     pub default_triggers: Vec<Trigger>,
 }
@@ -572,6 +634,9 @@ impl AbilityDef {
                     dot_duration: num(n, "damageOverTimeDuration"),
                     armor_damage_ratio: num(n, "armorDamageRatio")
                         + lm1 * num(n, "armorDamageRatioLevelBonus"),
+                    // missing before the dragon-planet update (num() would give NaN)
+                    overall_res_damage_ratio: num0(n, "overallResistanceDamageRatio")
+                        + lm1 * num0(n, "overallResistanceDamageRatioLevelBonus"),
                     hp_drain_ratio: num(n, "hpDrainRatio"),
                     pierce_chance: num(n, "pierceChance"),
                     blind_chance: num(n, "blindChance"),
@@ -598,6 +663,9 @@ impl AbilityDef {
             cooldown: num(a, "cooldownDuration"),
             cast: num(a, "castDuration"),
             is_special: matches!(a.get("isSpecialAbility"), Some(Value::Bool(true))),
+            is_charged: matches!(a.get("isCharged"), Some(Value::Bool(true))),
+            early_first_use: hrid.ends_with("_aura")
+                || matches!(hrid, "/abilities/frenzy" | "/abilities/invincible" | "/abilities/promote" | "/abilities/revive"),
             effects,
             default_triggers,
         })

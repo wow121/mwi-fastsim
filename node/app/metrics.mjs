@@ -1,6 +1,8 @@
 // Per-player metrics from a simResult, ported from the site's CombatHeader (`o0`, `s0`, `a0`,
 // `u0`) and simulationStatistics (`Ie`). Prices: { [itemHrid]: { ask, bid, vendor } }.
 
+import { tierScaling } from "./game.mjs"
+
 export const HOUR = 3600e9
 const PLAYERS = new Set(["player1", "player2", "player3", "player4", "player5"])
 const KEY_ARTISAN = 0.897
@@ -101,9 +103,9 @@ export function dungeonInfo(maps, r) {
   return z?.combatZoneInfo?.isDungeon === true ? z.combatZoneInfo.dungeonInfo : null
 }
 
-/** Same tier scaling as monster drops: refinement chest T0 0, T1 0.3 × 1.1 = 0.33, T2 0.9 × 1.2 → 1. */
-function chestRate(d, tier) {
-  return Math.max(0, Math.min(1, (num(d?.dropRate, 0) + num(d?.dropRatePerDifficultyTier, 0) * tier) * (1 + 0.1 * tier)))
+/** Same tier scaling as monster drops (`tierScaling`): refinement chest T0 0, T1 0.3 × 1.1 = 0.33, T2 0.9 × 1.2 → 1. */
+function chestRate(maps, d, tier) {
+  return Math.max(0, Math.min(1, (num(d?.dropRate, 0) + num(d?.dropRatePerDifficultyTier, 0) * tier) * (1 + tierScaling(maps).drop * tier)))
 }
 
 function keyInputs(maps, hrid) {
@@ -135,7 +137,7 @@ function dungeonRewards(maps, r, pid, drops) {
   const qty = 1 + Math.max(0, num(r?.combatDropQuantity?.[pid], 0))
   const out = []
   for (const d of info.rewardDropTable || []) {
-    const amount = (done * chestRate(d, tier) * ((num(d?.minCount, 0) + num(d?.maxCount, 0)) / 2) * qty * DUNGEON_CHESTS) / np
+    const amount = (done * chestRate(maps, d, tier) * ((num(d?.minCount, 0) + num(d?.maxCount, 0)) / 2) * qty * DUNGEON_CHESTS) / np
     add(drops, d?.itemHrid, amount)
     if (amount > 0) out.push({ itemHrid: d.itemHrid, amount })
   }
@@ -172,7 +174,7 @@ function monsterDrops(maps, monster, deaths, r, pid, out) {
       if (rare) p = num(i.dropRate, 0) * o.rareFind
       else {
         const c = num(i.dropRate, 0) + num(i.dropRatePerDifficultyTier, 0) * o.tier
-        p = Math.min(1, Math.min(1, c * (1 + 0.1 * o.tier)) * o.dropRate)
+        p = Math.min(1, Math.min(1, c * (1 + tierScaling(maps).drop * o.tier)) * o.dropRate)
       }
       if (p <= 0) continue
       const s = ((num(i.minCount, 0) + num(i.maxCount, 0)) / 2) * (1 + o.gap) * (1 + o.qty)

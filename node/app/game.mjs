@@ -76,6 +76,32 @@ export function normalizeEnvelope(r) {
 }
 
 /** The game data the app works with; `$e` = the maps (same name the site's bundle used). */
+/**
+ * Difficulty-tier scaling of monsters, from the client (`getScaledCombatDetails`, `getScaledDropRate`,
+ * `getScaledExperience`): stamina level × (1 + stamina·T), drop rate × (1 + drop·T), experience
+ * × (1 + expA·T + expB·T·(T−1)); the other levels (× 1 + 0.25T, defense 0.15T, +20T) did not change.
+ * The dragon-planet update (test server 2026-12-06) raised them: stamina 0.25 → 0.5, drop 0.1 → 0.2,
+ * experience 1 + 0.5T → 1 + 0.6T + 0.15T(T−1). The formulas are client code, not game data: the update is
+ * recognised by its dragonbreath damage type.
+ */
+export function tierScaling(maps) {
+  return combatRules(maps) >= 2
+    ? { stamina: 0.5, drop: 0.2, expA: 0.6, expB: 0.15 }
+    : { stamina: 0.25, drop: 0.1, expA: 0.5, expB: 0 }
+}
+
+/**
+ * Combat rules of the game data: 2 from the dragon-planet update (test server 2026-12-06, recognised by its
+ * dragonbreath damage type), else 1. Rules 2 in the engine: monsters' first casts at 30–70 % of the cooldown
+ * (auras, frenzy, invincible, promote, revive 10–40 %; not in the labyrinth), smite scaled by the target's max
+ * HP (full at 10,000) on any target and on thorns / retaliation, thorns / retaliation crit with the owner's
+ * amplify and shatter, fortify on every attack with 3 stacks, provoke's expose. Shield bash's new damage and
+ * buff follow its game data.
+ */
+export function combatRules(maps) {
+  return maps?.damageTypeDetailMap?.["/damage_types/dragonbreath"] ? 2 : 1
+}
+
 export class Game {
   constructor(envelope) {
     const env = normalizeEnvelope(envelope)

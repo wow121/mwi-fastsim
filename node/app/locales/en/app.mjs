@@ -188,8 +188,10 @@ export default {
   "品级": "Grade",
   "同一属性在几个符石上会直接相加；制裁、破甲、过量伤害、回响、坚守这五个特效不叠加，只算品级最高的那条。特效按游戏里的说明模拟，细节等正式服上线后再核对。": "The same stat on several talismans simply adds up; the five specials (Smite, Shatter, Overkill, Echo, Fortify) do not stack, only the highest one counts. The specials follow the game's descriptions; details get checked once they are live.",
   // ---- App.vue: test-server data
-  "测试服数据": "Test-server data",
-  "测试服的游戏数据，有腰带和符石，用来提前算它们的收益。正式服同步来的数据照常保存，关掉就换回去。": "The test server's game data, with belts and talismans, to work out what they are worth ahead of time. Data synced from the live game is still kept; turn this off to switch back.",
+  "正式服": "Live",
+  "测试服": "Test server",
+  "（测试服）": " (test server)",
+  "所有页面都用这里选的游戏数据计算，队伍数据两边共用。测试服有新物品、新地图、新机制，用来提前算；正式服同步来的数据照常保存。队伍里有当前数据没有的物品或技能时，计算时跳过。": "Every page runs on the game data chosen here; the team is the same for both. The test server has new items, maps and mechanics to work out ahead of time; data synced from the live game is still kept. Items or abilities of the team that the chosen data lacks are skipped.",
   "最多 5 人": "At most 5 characters",
   "战斗房屋": "Combat houses",
   "其他房屋（只加全局经验和稀有发现）": "Other houses (only global XP and rare find)",

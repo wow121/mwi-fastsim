@@ -14,3 +14,6 @@ body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; ba
 .el-table .changed-row > td.el-table__cell { background: var(--el-color-warning-light-9); }
 .el-card { margin-bottom: 12px; }
 .kv { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; font-size: 13px; }
+/* App.vue: live / test-server game data switch, top right of the main area */
+.data-bar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--el-border-color-lighter); font-size: 13px; color: var(--el-text-color-secondary); }
+.data-bar.is-test { background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); }

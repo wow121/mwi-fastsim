@@ -222,6 +222,10 @@ pub struct Sim<'a> {
     s_elemental_thorns: u32,
     /// Fortify stack uniques: [stack][armor, water, nature, fire]
     u_fortify: [[u32; 4]; 4],
+    /// Expose (provoke) debuff uniques on the attacker: [armor, water, nature, fire]
+    u_expose: [u32; 4],
+    /// damage dealt by the damage effects of the cast being processed (shield bash's per-damage buffs)
+    cast_damage: f64,
     /// Echo: damage / healing multiplier of the effects being processed (0.5 while echoing)
     echo_mult: f64,
     pub events_processed: u64,
@@ -239,6 +243,22 @@ fn two<T>(v: &mut [T], a: usize, b: usize) -> (&mut T, &mut T) {
 }
 
 const FORTIFY_DURATION: f64 = 5e9;
+/// Expose (provoke, combat rules 2): attackers of the caster lose ratio × overall resistance / 100 of
+/// their armor and resistances (at most 50 %) for 6 s
+const EXPOSE_DURATION: f64 = 6e9;
+const EXPOSE_CAP: f64 = 0.5;
+/// Smite (combat rules 2) reaches its full value against 10,000 max HP
+const SMITE_FULL_HP: f64 = 1e4;
+
+/// Overall resistance (combat rules 2): the mean of armor and of the three elemental resistances.
+fn overall_res(u: &Unit) -> f64 {
+    (u.d.total_armor + (u.d.total_water_res + u.d.total_nature_res + u.d.total_fire_res) / 3.0) / 2.0
+}
+
+/// Smite multiplier against a target with this max HP (rules 2: scaled by max HP, any target).
+fn smite_mult(smite: f64, max_hp: f64) -> f64 {
+    1.0 + smite * js::min(1.0, max_hp / SMITE_FULL_HP)
+}
 const ECHO_MULT: f64 = 0.5;
 
 struct AttackOut {
@@ -270,6 +290,7 @@ impl<'a> Sim<'a> {
                 row[j] = it.id(&format!("/buff_uniques/fortify_{}_{}", name, k));
             }
         }
+        let u_expose = ["armor", "water", "nature", "fire"].map(|n| it.id(&format!("/buff_uniques/expose_{}", n)));
 
         let zone = match sc.get("zone") {
             Some(z @ Value::Object(_)) => Some(Zone::parse(z)),
@@ -336,6 +357,8 @@ impl<'a> Sim<'a> {
             s_physical_thorns: special[8],
             s_elemental_thorns: special[9],
             u_fortify,
+            u_expose,
+            cast_damage: 0.0,
             echo_mult: 1.0,
             events_processed: 0,
         };
@@ -682,7 +705,7 @@ impl<'a> Sim<'a> {
         for i in 0..self.players.len() {
             let p = self.players[i];
             let rng = &mut self.rng;
-            self.units[p].reset(t, rng);
+            self.units[p].reset(t, rng, false);
         }
         self.q.add(self.time + REGEN_TICK, Ev::RegenTick);
         self.start_new_encounter()
@@ -752,8 +775,9 @@ impl<'a> Sim<'a> {
         }
         let enemies = self.enemies.clone().ok_or("no enemies for encounter")?;
         for &e in enemies.iter() {
+            let rules2 = self.gd.rules_v2 && self.lab.is_none();
             let rng = &mut self.rng;
-            self.units[e].reset(self.time, rng);
+            self.units[e].reset(self.time, rng, rules2);
             let h = self.units[e].hid;
             self.res.update_time_spent_alive(self.it.name(h), true, self.time);
         }
@@ -1060,6 +1084,7 @@ impl<'a> Sim<'a> {
         let _prof = crate::prof::start("process_attack");
         let echo_mult = self.echo_mult;
         let now = self.time;
+        let rules2 = self.gd.rules_v2;
         let (e, t) = two(&mut self.units, src, tgt);
         let rng = &mut self.rng;
         let pow14 = &mut self.pow14;
@@ -1071,6 +1096,8 @@ impl<'a> Sim<'a> {
             Style::Smash => (e.d.acc[IDX_SMASH], e.d.max_dmg[IDX_SMASH], t.d.eva[IDX_SMASH]),
             Style::Ranged => (e.d.acc[IDX_RANGED], e.d.max_dmg[IDX_RANGED], t.d.eva[IDX_RANGED]),
             Style::Magic => (e.d.acc[IDX_MAGIC], e.d.max_dmg[IDX_MAGIC], t.d.eva[IDX_MAGIC]),
+            // dragonbreath: attack level against defense level
+            Style::Dragonbreath => (e.d.breath_acc, e.d.breath_max, 10.0 + t.d.level[4]),
             Style::Other => return Err("Unknown combat style".into()),
         };
         let (c, u, pen, g, p, h, thorn_physical) = match dtype {
@@ -1110,6 +1137,9 @@ impl<'a> Sim<'a> {
                 t.s[FIRE_PENETRATION],
                 false,
             ),
+            // dragonbreath: no amplify / penetration / thorns; reduced by the overall resistance plus the
+            // dragonbreath resistance of dragon scale coffee
+            DType::Dragonbreath => (1.0, overall_res(e), 0.0, overall_res(t) + t.d.breath_res, 0.0, 0.0, false),
             DType::Other => return Err("Unknown damage type".into()),
         };
         let r_crit = e.s[CRITICAL_RATE];
@@ -1126,7 +1156,15 @@ impl<'a> Sim<'a> {
         k = k + r_crit;
         let n_flat = eff.map(|i| i.damage_flat).unwrap_or(0.0);
         let j_ratio = eff.map(|i| i.damage_ratio).unwrap_or(1.0);
-        let j = eff.map(|i| i.armor_damage_ratio * e.d.total_armor).unwrap_or(0.0);
+        let j = eff
+            .map(|i| {
+                let mut j = i.armor_damage_ratio * e.d.total_armor;
+                if i.overall_res_damage_ratio != 0.0 {
+                    j += i.overall_res_damage_ratio * overall_res(e);
+                }
+                j
+            })
+            .unwrap_or(0.0);
         let mut lo = c * (1.0 + n_flat + j);
         let mut hi = c * (j_ratio * s + n_flat + j);
         let crit = rng.next() < k;
@@ -1137,9 +1175,13 @@ impl<'a> Sim<'a> {
         let mut q = random_int(rng, lo, hi);
         q *= 1.0 + if e.task_damage_enabled { e.s[TASK_DAMAGE] } else { 0.0 };
         q *= 1.0 + t.s[DAMAGE_TAKEN];
-        // Smite (talisman): more damage to bosses
-        if e.s[SMITE] > 0.0 && matches!(&t.kind, Kind::Monster { tpl, .. } if tpl.is_boss) {
-            q *= 1.0 + e.s[SMITE];
+        // Smite (talisman): more damage to bosses; rules 2: to any target, scaled by its max HP
+        if e.s[SMITE] > 0.0 {
+            if rules2 {
+                q *= smite_mult(e.s[SMITE], t.d.max_hp);
+            } else if matches!(&t.kind, Kind::Monster { tpl, .. } if tpl.is_boss) {
+                q *= 1.0 + e.s[SMITE];
+            }
         }
         if eff.is_some() {
             q *= 1.0 + e.s[ABILITY_DAMAGE];
@@ -1175,35 +1217,56 @@ impl<'a> Sim<'a> {
             if e.s[OVERKILL] > 0.0 && de > hp0 {
                 e.overkill_store += (e.s[OVERKILL] * (de - hp0)).floor();
             }
-            // Fortify (talisman): when hit, +X armor and resistances for 5 s, up to 4 stacks
-            // (each stack has its own timer; at 4 stacks the oldest one is renewed)
-            if t.s[FORTIFY] > 0.0 && t.d.hp > 0.0 {
-                let mut k = 0;
-                for j in 1..4 {
-                    if t.fortify_exp[j] < t.fortify_exp[k] {
-                        k = j;
-                    }
-                }
-                t.fortify_exp[k] = now + FORTIFY_DURATION;
-                let x = t.s[FORTIFY];
-                let types = [bt::ARMOR, bt::WATER_RESISTANCE, bt::NATURE_RESISTANCE, bt::FIRE_RESISTANCE];
-                let list: SmallVec<[BuffTemplate; 4]> = (0..4)
-                    .map(|j| BuffTemplate {
-                        unique: self.u_fortify[k][j],
-                        typ: types[j],
-                        ratio: x,
-                        flat: 0.0,
-                        duration: FORTIFY_DURATION,
-                        has_multiplier_skill: false,
-                        multiplier_skill: None,
-                        multiplier_per_level: 0.0,
-                    })
-                    .collect();
-                t.add_buffs(&list, now);
-                self.q.add(now + FORTIFY_DURATION, Ev::CheckBuffExpiration { source: tgt });
-            }
         }
+        // Fortify (talisman): when hit, +X armor and resistances for 5 s, up to 4 stacks (each stack has
+        // its own timer; at the cap the oldest one is renewed). Rules 2: on every attack, hit or not, 3 stacks.
+        if (hit || rules2) && t.s[FORTIFY] > 0.0 && t.d.hp > 0.0 {
+            let stacks = if rules2 { 3 } else { 4 };
+            let mut k = 0;
+            for j in 1..stacks {
+                if t.fortify_exp[j] < t.fortify_exp[k] {
+                    k = j;
+                }
+            }
+            t.fortify_exp[k] = now + FORTIFY_DURATION;
+            let x = t.s[FORTIFY];
+            let types = [bt::ARMOR, bt::WATER_RESISTANCE, bt::NATURE_RESISTANCE, bt::FIRE_RESISTANCE];
+            let list: SmallVec<[BuffTemplate; 4]> = (0..4)
+                .map(|j| BuffTemplate {
+                    unique: self.u_fortify[k][j],
+                    typ: types[j],
+                    ratio: x,
+                    flat: 0.0,
+                    duration: FORTIFY_DURATION,
+                    has_multiplier_skill: false,
+                    multiplier_skill: None,
+                    multiplier_per_level: 0.0,
+                    per_damage: false,
+                })
+                .collect();
+            t.add_buffs(&list, now);
+            self.q.add(now + FORTIFY_DURATION, Ev::CheckBuffExpiration { source: tgt });
+        }
+        // Thorns / retaliation, rules 2: can crit (owner's crit rate / damage; shatter adds penetration),
+        // with the owner's amplify of the damage type and smite by the attacker's max HP
+        let owner_amp = match dtype {
+            DType::Physical => t.s[PHYSICAL_AMPLIFY],
+            DType::Water => t.s[WATER_AMPLIFY],
+            DType::Nature => t.s[NATURE_AMPLIFY],
+            DType::Fire => t.s[FIRE_AMPLIFY],
+            DType::Dragonbreath | DType::Other => 0.0,
+        };
         if p > 0.0 && g > -99.0 {
+            let mut h = h;
+            let mut amp = 1.0;
+            let mut crit = false;
+            if rules2 {
+                amp = (1.0 + owner_amp) * if t.s[SMITE] > 0.0 { smite_mult(t.s[SMITE], e.d.max_hp) } else { 1.0 };
+                if rng.next() < t.s[CRITICAL_RATE] {
+                    crit = true;
+                    h += t.s[SHATTER];
+                }
+            }
             let mut tt = u;
             if u > 0.0 {
                 tt = u / (1.0 + h);
@@ -1215,7 +1278,18 @@ impl<'a> Sim<'a> {
             let de = 1.0 + if t.task_damage_enabled { t.s[TASK_DAMAGE] } else { 0.0 };
             let ttk = 1.0 + e.s[DAMAGE_TAKEN];
             let it = de * ttk;
-            let fe = random_int(rng, 1.0, it * t.d.defensive_max_damage * (1.0 + g / 100.0) * p);
+            let fe = if rules2 {
+                let top = it * t.d.defensive_max_damage * (1.0 + g / 100.0) * p * amp;
+                // a crit hits for the top of the range, raised by the crit damage (as attacks do)
+                if crit {
+                    let c = top * (1.0 + t.s[CRITICAL_DAMAGE]);
+                    random_int(rng, c, c)
+                } else {
+                    random_int(rng, amp, top)
+                }
+            } else {
+                random_int(rng, 1.0, it * t.d.defensive_max_damage * (1.0 + g / 100.0) * p)
+            };
             let ge = (w * fe).ceil();
             thorn = js::min(ge, e.d.hp);
             e.d.hp -= thorn;
@@ -1225,9 +1299,12 @@ impl<'a> Sim<'a> {
             let pa = pow14.get(t.d.acc[IDX_SMASH]);
             let ratio = pa / (pa + pow14.get(e.d.eva[IDX_SMASH]));
             if ratio > rng.next() {
+                // rules 2: crit (shatter adds penetration), physical amplify, smite (see thorns)
+                let crit = rules2 && rng.next() < t.s[CRITICAL_RATE];
                 let mut w = e.d.total_armor;
                 if w > 0.0 {
-                    w = w / (1.0 + t.s[ARMOR_PENETRATION]);
+                    let pen = t.s[ARMOR_PENETRATION] + if crit { t.s[SHATTER] } else { 0.0 };
+                    w = w / (1.0 + pen);
                 }
                 let mut ee = 100.0 / (100.0 + w);
                 if w < 0.0 {
@@ -1240,7 +1317,18 @@ impl<'a> Sim<'a> {
                 ge = js::min(ge, t.d.defensive_max_damage * 5.0);
                 let ni = fe * t.s[RETALIATION] * ge;
                 let ji = fe * t.s[RETALIATION] * (t.d.defensive_max_damage + ge);
-                let ui = random_int(rng, ni, ji);
+                let ui = if rules2 {
+                    let amp = (1.0 + t.s[PHYSICAL_AMPLIFY])
+                        * if t.s[SMITE] > 0.0 { smite_mult(t.s[SMITE], e.d.max_hp) } else { 1.0 };
+                    if crit {
+                        let c = ji * amp * (1.0 + t.s[CRITICAL_DAMAGE]);
+                        random_int(rng, c, c)
+                    } else {
+                        random_int(rng, ni * amp, ji * amp)
+                    }
+                } else {
+                    random_int(rng, ni, ji)
+                };
                 let vi = (ee * ui).ceil();
                 ret = js::min(vi, e.d.hp);
                 e.d.hp -= ret;
@@ -1260,6 +1348,28 @@ impl<'a> Sim<'a> {
         let mut ml = 0.0;
         if eff.is_none() && hit && e.s[MANA_LEECH] > 0.0 {
             ml = e.add_mp((e.s[MANA_LEECH] * dmg).floor());
+        }
+        // Expose (provoke, rules 2): attacking the caster costs the attacker armor and resistances
+        if rules2 && t.d.expose > 0.0 && e.d.hp > 0.0 {
+            let x = js::min(EXPOSE_CAP, t.d.expose * overall_res(t) / 100.0);
+            if x > 0.0 {
+                let types = [bt::ARMOR, bt::WATER_RESISTANCE, bt::NATURE_RESISTANCE, bt::FIRE_RESISTANCE];
+                let list: SmallVec<[BuffTemplate; 4]> = (0..4)
+                    .map(|j| BuffTemplate {
+                        unique: self.u_expose[j],
+                        typ: types[j],
+                        ratio: -x,
+                        flat: 0.0,
+                        duration: EXPOSE_DURATION,
+                        has_multiplier_skill: false,
+                        multiplier_skill: None,
+                        multiplier_per_level: 0.0,
+                        per_damage: false,
+                    })
+                    .collect();
+                e.add_buffs(&list, now);
+                self.q.add(now + EXPOSE_DURATION, Ev::CheckBuffExpiration { source: src });
+            }
         }
         Ok(AttackOut {
             damage_done: dmg,
@@ -1467,8 +1577,11 @@ impl<'a> Sim<'a> {
             }
             if !o {
                 let u = &self.units[e];
-                let mut l = u.abilities[slot].as_ref().unwrap().def.cast;
-                l /= 1.0 + u.s[CAST_SPEED];
+                let def = &u.abilities[slot].as_ref().unwrap().def;
+                let mut l = def.cast;
+                if !def.is_charged {
+                    l /= 1.0 + u.s[CAST_SPEED];
+                }
                 self.q.add(self.time + l, Ev::CastEnd { source: e, slot });
                 n = true;
             }
@@ -1622,6 +1735,7 @@ impl<'a> Sim<'a> {
             has_multiplier_skill: false,
             multiplier_skill: None,
             multiplier_per_level: 0.0,
+            per_damage: false,
         };
         self.units[e].add_buff(&h, self.time);
         let ev = if curse {
@@ -1655,6 +1769,7 @@ impl<'a> Sim<'a> {
             has_multiplier_skill: false,
             multiplier_skill: None,
             multiplier_per_level: 0.0,
+            per_damage: false,
         };
         let mut ed = k.clone();
         ed.unique = self.u_fury_dmg;
@@ -1695,6 +1810,7 @@ impl<'a> Sim<'a> {
                 has_multiplier_skill: false,
                 multiplier_skill: None,
                 multiplier_per_level: 0.0,
+                per_damage: false,
             };
             let mut s = o.clone();
             s.unique = self.u_enrage_acc;
@@ -1967,6 +2083,10 @@ impl<'a> Sim<'a> {
                 Val::Bool(unit.silenced || unit.silence_expire == Some(self.time))
             }
             Cond::BossStatus => Val::Bool(matches!(&unit.kind, Kind::Monster { tpl, .. } if tpl.is_boss)),
+            Cond::ChargingStatus => Val::Bool(self.q.any(|h| {
+                matches!(h, Ev::CastEnd { source, slot } if *source == u
+                    && unit.abilities.get(*slot).and_then(|a| a.as_ref()).is_some_and(|a| a.def.is_charged))
+            })),
             _ => return Err("Unknown conditionHrid in trigger".into()),
         })
     }
@@ -2097,6 +2217,7 @@ impl<'a> Sim<'a> {
             list.push(self.bloom_def.clone().unwrap());
         }
         for a in &list {
+            self.cast_damage = 0.0;
             for idx in 0..a.effects.len() {
                 let eff = &a.effects[idx];
                 match eff.kind {
@@ -2205,7 +2326,14 @@ impl<'a> Sim<'a> {
             return Err(format!("Unsupported target type for buff ability effect: {}", t.hrid));
         }
         for a in buffs {
-            self.units[e].add_buff(a, self.time);
+            if a.per_damage {
+                // shield bash: flat boost per point of damage the cast dealt
+                let mut c = a.clone();
+                c.flat *= self.cast_damage;
+                self.units[e].add_buff(&c, self.time);
+            } else {
+                self.units[e].add_buff(a, self.time);
+            }
             self.q
                 .add(self.time + a.duration, Ev::CheckBuffExpiration { source: e });
         }
@@ -2287,6 +2415,7 @@ impl<'a> Sim<'a> {
                     break;
                 }
                 let g = self.process_attack(e, u, Some(i))?;
+                self.cast_damage += g.damage_done;
                 let (eh, uh) = (self.units[e].hid, self.units[u].hid);
                 if g.hp_drain > 0.0 {
                     self.res.add_hp_gained(eh, t.hid, g.hp_drain);

@@ -12,7 +12,7 @@ export default {
   "手填": "typed in",
   "市场卖一价": "market ask",
   "商店卖价（占位）": "shop sell price (placeholder)",
-  "游戏数据里没有符石（打开左侧栏的「测试服数据」）": "The game data has no talismans (turn on \"Test-server data\" in the sidebar)",
+  "游戏数据里没有符石（在右上角切到「测试服」）": "The game data has no talismans (switch to \"Test server\" at the top right)",
   "请填写目标词条": "Enter the target modifiers",
   "超出上限": "over the limit",
   "从现有符石洗到目标词条，比较各种洗法（用哪种宝珠凑类型、提品级，什么时候锁定，洗出的结果要不要）的期望花费，给出最便宜的做法和一次典型的洗练过程。": "From a talisman to target modifiers: compares ways to reroll (which orb to get the types and to raise grades, when to lock, which results to keep) by expected cost, and shows the cheapest one with a typical run.",
