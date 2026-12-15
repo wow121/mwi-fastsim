@@ -1,26 +1,20 @@
 <script setup>
-// Right sidebar: the party (who is simulated, in order) and every character ever imported, each with
-// its last configs. Imports never replace the team by themselves: a newly read party waits here until
-// the user chooses to use it. Characters are dragged from the list into the party (or the + button).
+// Right sidebar: the party (who is simulated, in order), every character ever imported with its last configs,
+// and the team loadouts. Imports never replace the team by themselves: a newly read party waits here until the
+// user chooses to use it. Characters are dragged from the list into the party (or the + button); clicking a
+// character opens all of its settings (the character page, Team.vue).
 import { computed, ref } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { ElMessage, ElMessageBox } from "element-plus"
 import { call, clone, itemName, loadRoster, loadState, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
+import { addToParty, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
 
-const MAX = 5
-const SOURCE = { game: tk("游戏"), site: tk("模拟网站"), edit: tk("手动修改"), team: tk("原有队伍") }
 const DND = "application/x-fastsim-roster"
+const route = useRoute()
+const router = useRouter()
 
-const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
-function configKey(c) {
-  const { id, selected, ...rest } = c || {}
-  return JSON.stringify(sortKeys(rest))
-}
-const nameKey = n => String(n || "").trim().toLowerCase()
-const memberByName = n => store.team.members.find(m => nameKey(m.name) === nameKey(n))
-const isSelected = m => !!m && store.team.selected.includes(String(m.id))
-
-const party = computed(() => store.team.selected.map(id => store.team.members.find(m => String(m.id) === String(id))).filter(Boolean))
+const party = computed(() => partyMembers())
 const filter = ref("")
 const open = ref({})
 // roster characters + team members the roster has never seen (e.g. added from 配队排行)
@@ -38,6 +32,23 @@ const weapon = c => {
 const inUse = (c, cfg) => {
   const m = memberByName(c.name)
   return !!m && configKey(m) === configKey(cfg)
+}
+
+// ---- open a character's settings: a team member (editable) or a saved config (read only)
+const onPage = computed(() => route.path === "/team")
+const activeMember = computed(() => (onPage.value && !route.query.c ? String(route.query.m ?? party.value[0]?.id ?? "") : null))
+const activeChar = computed(() => (onPage.value ? (route.query.c ? String(route.query.c) : nameKey(store.team.members.find(m => String(m.id) === activeMember.value)?.name)) : null))
+const activeAt = computed(() => (onPage.value && route.query.c ? Number(route.query.at) : null))
+function openMember(m) {
+  router.push({ path: "/team", query: { m: String(m.id) } })
+}
+function openChar(c) {
+  const m = memberByName(c.name)
+  if (m) return openMember(m)
+  if (c.configs[0]) openConfig(c, c.configs[0])
+}
+function openConfig(c, x) {
+  router.push({ path: "/team", query: { c: c.key, at: String(x.at) } })
 }
 
 // ---- pending imported party
@@ -70,58 +81,8 @@ async function dismissPending() {
   await loadRoster()
 }
 
-// ---- party changes (saved right away)
-async function persist() {
-  try {
-    await saveTeam()
-  } catch (e) {
-    ElMessage.error(e.message)
-  }
-}
-function select(m, before = null) {
-  const id = String(m.id)
-  const sel = store.team.selected.filter(x => x !== id)
-  if (!store.team.selected.includes(id) && sel.length >= MAX) {
-    ElMessage.warning(t("最多 5 人"))
-    return false
-  }
-  const at = before == null ? -1 : sel.indexOf(String(before))
-  if (at < 0) sel.push(id)
-  else sel.splice(at, 0, id)
-  store.team.selected = sel
-  return true
-}
-function uniqueId(id, list) {
-  const used = new Set(list.map(m => String(m.id)))
-  if (!used.has(String(id))) return String(id)
-  for (let i = 2; ; i++) if (!used.has(`${id}-${i}`)) return `${id}-${i}`
-}
-/** Puts a character into the party: its team config, or `cfg` (one of its roster configs). */
-async function addToParty(c, cfg = null, before = null) {
-  const cur = memberByName(c.name)
-  if (cur && (!cfg || configKey(cur) === configKey(cfg))) {
-    if (select(cur, before)) await persist()
-    return
-  }
-  const use = cfg || c.configs[0]?.config
-  if (!use) return
-  if (cur) {
-    if (!isSelected(cur) && party.value.length >= MAX) return ElMessage.warning(t("最多 5 人"))
-    await ElMessageBox.confirm(t("用 {time} 的配置替换 {name} 在队伍里的当前配置？", { time: dateTime(c.configs.find(x => x.config === use)?.at || Date.now()), name: c.name }), t("替换配置"), { type: "warning" })
-    const i = store.team.members.indexOf(cur)
-    store.team.members[i] = { ...clone(use), id: cur.id, selected: true }
-    select(store.team.members[i], before)
-  } else {
-    if (party.value.length >= MAX) return ElMessage.warning(t("最多 5 人"))
-    const m = { ...clone(use), id: uniqueId(use.id || nameKey(c.name), store.team.members), selected: true }
-    store.team.members.push(m)
-    select(m, before)
-  }
-  await persist()
-}
-async function removeFromParty(m) {
-  store.team.selected = store.team.selected.filter(x => x !== String(m.id))
-  await persist()
+async function add(c, x = null, before = null) {
+  await addToParty(c.name, x, before, c.configs[0]?.config).catch(() => {})
 }
 async function deleteChar(c) {
   await ElMessageBox.confirm(t("从角色列表删除 {name} 的全部历史配置？（不影响当前队伍）", { name: c.name }), t("删除"), { type: "warning" })
@@ -132,6 +93,32 @@ async function deleteConfig(c, x) {
   await call("POST", "/api/roster/delete", { name: c.name, at: x.at })
   await loadRoster()
 }
+
+// ---- team loadouts (the whole team's configs and party, saved under a name)
+const showLoadouts = ref(false)
+const loadoutName = ref("")
+async function saveLoadout() {
+  const name = loadoutName.value.trim()
+  if (!name) return ElMessage.warning(t("请输入方案名称"))
+  const list = store.loadouts.filter(l => l.name !== name)
+  list.unshift({ name, savedAt: Date.now(), members: clone(store.team.members), selected: [...store.team.selected] })
+  await call("PUT", "/api/loadouts", list)
+  store.loadouts = list
+  loadoutName.value = ""
+  ElMessage.success(t("方案已保存"))
+}
+async function useLoadout(l) {
+  await ElMessageBox.confirm(t("载入方案「{name}」？当前队伍的配置和出战队伍会被替换。", { name: l.name }), t("载入"), { type: "warning" })
+  store.team.members = clone(l.members)
+  store.team.selected = [...l.selected]
+  await saveTeam()
+  ElMessage.success(t("已载入"))
+}
+async function deleteLoadout(l) {
+  store.loadouts = store.loadouts.filter(x => x !== l)
+  await call("PUT", "/api/loadouts", store.loadouts)
+}
+const loadoutNames = l => joinList(l.selected.map(id => l.members.find(m => String(m.id) === id)?.name).filter(Boolean))
 
 // ---- drag and drop: { name, at } from the list, { party: id } from the party
 const over = ref(null)
@@ -152,13 +139,12 @@ async function dropParty(e, before = null) {
   if (!d) return
   if (d.party != null) {
     const m = store.team.members.find(x => String(x.id) === String(d.party))
-    if (m && String(m.id) !== String(before) && select(m, before)) await persist()
+    if (m) await reorder(m, before)
     return
   }
-  const c = chars.value.find(x => x.key === nameKey(d.name)) || chars.value.find(x => x.name === d.name)
+  const c = chars.value.find(x => x.key === nameKey(d.name))
   if (!c) return
-  const cfg = d.at != null ? c.configs.find(x => x.at === d.at)?.config : null
-  await addToParty(c, cfg, before).catch(() => {})
+  await add(c, d.at != null ? c.configs.find(x => x.at === d.at) : null, before)
 }
 async function dropList(e) {
   over.value = null
@@ -188,13 +174,14 @@ async function dropList(e) {
       <b>{{ t("出战队伍") }}</b><span class="muted">{{ party.length }}/{{ MAX }}</span>
     </div>
     <div class="roster-party" :class="{ over: over === 'party' }" @dragover.prevent="over = 'party'" @dragleave="over = null" @drop.prevent="dropParty($event)">
-      <div v-for="(m, i) in party" :key="m.id" class="roster-card" draggable="true" @dragstart="dragStart($event, { party: m.id })" @dragover.prevent @drop.prevent.stop="dropParty($event, m.id)">
+      <div v-for="(m, i) in party" :key="m.id" class="roster-card clickable" :class="{ active: activeMember === String(m.id) }" draggable="true"
+        @click="openMember(m)" @dragstart="dragStart($event, { party: m.id })" @dragover.prevent @drop.prevent.stop="dropParty($event, m.id)">
         <span class="muted">{{ i + 1 }}</span>
         <div style="flex: 1; min-width: 0">
           <div class="roster-name">{{ m.name || t("角色{id}", { id: m.id }) }}</div>
           <div class="muted ellipsis">{{ weapon(m) }}</div>
         </div>
-        <el-button size="small" text :title="t('移出队伍')" @click="removeFromParty(m)">✕</el-button>
+        <el-button size="small" text :title="t('移出队伍')" @click.stop="removeFromParty(m)">✕</el-button>
       </div>
       <div v-if="!party.length" class="muted roster-empty">{{ t("把下面的角色拖到这里（最多 5 人）") }}</div>
     </div>
@@ -205,25 +192,26 @@ async function dropList(e) {
     <el-input v-model="filter" size="small" clearable :placeholder="t('搜索角色')" style="margin-bottom: 6px" />
     <div class="roster-list" :class="{ over: over === 'list' }" @dragover.prevent="over = 'list'" @dragleave="over = null" @drop.prevent="dropList">
       <div v-for="c in chars" :key="c.key" class="roster-char">
-        <div class="roster-card" draggable="true" @dragstart="dragStart($event, { name: c.name })">
-          <span class="roster-caret" @click="open[c.key] = !open[c.key]">{{ open[c.key] ? "▾" : "▸" }}</span>
-          <div style="flex: 1; min-width: 0" @click="open[c.key] = !open[c.key]">
+        <div class="roster-card clickable" :class="{ active: activeChar === c.key && activeAt == null }" draggable="true" @click="openChar(c)" @dragstart="dragStart($event, { name: c.name })">
+          <span class="roster-caret" :title="t('历史配置')" @click.stop="open[c.key] = !open[c.key]">{{ open[c.key] ? "▾" : "▸" }}</span>
+          <div style="flex: 1; min-width: 0">
             <div class="roster-name">
               {{ c.name }}
               <el-tag v-if="isSelected(memberByName(c.name))" size="small" type="success">{{ t("出战") }}</el-tag>
             </div>
             <div class="muted ellipsis">{{ c.teamOnly ? t("只在队伍里") : `${t(SOURCE[c.configs[0]?.source] || "")} · ${dateTime(c.updatedAt)}` }}</div>
           </div>
-          <el-button v-if="!isSelected(memberByName(c.name))" size="small" text type="primary" :title="t('加入出战队伍')" @click="addToParty(c).catch(() => {})">+</el-button>
+          <el-button v-if="!isSelected(memberByName(c.name))" size="small" text type="primary" :title="t('加入出战队伍')" @click.stop="add(c)">+</el-button>
         </div>
         <div v-if="open[c.key]" class="roster-configs">
-          <div v-for="x in c.configs" :key="x.at" class="roster-card small" draggable="true" @dragstart="dragStart($event, { name: c.name, at: x.at })">
+          <div v-for="x in c.configs" :key="x.at" class="roster-card small clickable" :class="{ active: activeChar === c.key && activeAt === x.at }" draggable="true"
+            @click="openConfig(c, x)" @dragstart="dragStart($event, { name: c.name, at: x.at })">
             <div style="flex: 1; min-width: 0">
               <div>{{ dateTime(x.at) }} <el-tag size="small" type="info">{{ t(SOURCE[x.source] || x.source) }}</el-tag><el-tag v-if="inUse(c, x.config)" size="small" type="success" style="margin-left: 4px">{{ t("当前") }}</el-tag></div>
               <div class="muted ellipsis">{{ weapon(x.config) }}</div>
             </div>
-            <el-button v-if="!inUse(c, x.config) || !isSelected(memberByName(c.name))" size="small" text type="primary" :title="t('用这份配置出战')" @click="addToParty(c, x.config).catch(() => {})">+</el-button>
-            <el-button size="small" text type="danger" :title="t('删除这份配置')" @click="deleteConfig(c, x)">✕</el-button>
+            <el-button v-if="!inUse(c, x.config) || !isSelected(memberByName(c.name))" size="small" text type="primary" :title="t('用这份配置出战')" @click.stop="add(c, x)">+</el-button>
+            <el-button size="small" text type="danger" :title="t('删除这份配置')" @click.stop="deleteConfig(c, x)">✕</el-button>
           </div>
           <div v-if="!c.configs.length" class="muted" style="padding: 4px 8px">{{ t("还没有历史配置") }}</div>
           <el-button v-if="!c.teamOnly" size="small" text type="danger" @click="deleteChar(c).catch(() => {})">{{ t("删除这个角色") }}</el-button>
@@ -231,7 +219,27 @@ async function dropList(e) {
       </div>
       <div v-if="!chars.length" class="muted roster-empty">{{ t("还没有角色：装好油猴脚本后打开游戏页面，读到的角色会出现在这里。") }}</div>
     </div>
-    <div class="muted" style="margin-top: 8px">{{ t("游戏里的队伍变了只会记到这里，不会自动替换出战队伍。把角色拖回列表即移出队伍。") }}</div>
+    <div class="muted" style="margin-top: 8px">{{ t("点角色查看和修改全部设置。游戏里的队伍变了只会记到这里，不会自动替换出战队伍。把角色拖回列表即移出队伍。") }}</div>
+
+    <div class="roster-title clickable" style="margin-top: 14px" @click="showLoadouts = !showLoadouts">
+      <span class="roster-caret">{{ showLoadouts ? "▾" : "▸" }}</span><b>{{ t("配装方案") }}</b><span class="muted">{{ t("保存/切换整队配置") }}</span>
+    </div>
+    <div v-if="showLoadouts">
+      <div class="roster-line">
+        <el-input v-model="loadoutName" :placeholder="t('方案名称')" size="small" @keyup.enter="saveLoadout" />
+        <el-button size="small" @click="saveLoadout">{{ t("保存") }}</el-button>
+      </div>
+      <div v-for="l in store.loadouts" :key="l.name" class="roster-card small">
+        <div style="flex: 1; min-width: 0">
+          <div class="roster-name">{{ l.name }}</div>
+          <div class="muted ellipsis" :title="loadoutNames(l)">{{ loadoutNames(l) }}</div>
+          <div class="muted">{{ dateTime(l.savedAt) }}</div>
+        </div>
+        <el-button size="small" text type="primary" @click="useLoadout(l).catch(() => {})">{{ t("载入") }}</el-button>
+        <el-button size="small" text type="danger" :title="t('删除')" @click="deleteLoadout(l)">✕</el-button>
+      </div>
+      <div v-if="!store.loadouts.length" class="muted roster-empty">{{ t("暂无方案") }}</div>
+    </div>
   </div>
 </template>
 
@@ -240,14 +248,18 @@ async function dropList(e) {
 .roster-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .roster-pending { margin-bottom: 12px; }
 .roster-pending :deep(.el-alert__content) { width: 100%; }
-.roster-line { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.roster-line { display: flex; align-items: center; gap: 6px; margin: 3px 0 6px; }
 .roster-party, .roster-list { border: 1px dashed var(--el-border-color); border-radius: 6px; padding: 6px; min-height: 48px; }
 .roster-list { border-style: solid; border-color: var(--el-border-color-lighter); }
 .roster-party.over, .roster-list.over { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.roster-card { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 4px; background: var(--el-fill-color-light); margin-bottom: 4px; cursor: grab; }
+.roster-card { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 4px; background: var(--el-fill-color-light); margin-bottom: 4px; border: 1px solid transparent; }
+.roster-card[draggable="true"] { cursor: grab; }
 .roster-card.small { background: var(--el-fill-color-lighter); }
-.roster-card .el-button { font-size: 16px; padding: 2px 6px; }
+.roster-card.clickable:hover { border-color: var(--el-border-color); }
+.roster-card.active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.roster-card .el-button { font-size: 16px; padding: 2px 6px; margin-left: 0; }
 .roster-card:active { cursor: grabbing; }
+.clickable { cursor: pointer; }
 .roster-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster-caret { width: 12px; cursor: pointer; color: var(--el-text-color-secondary); }
 .roster-configs { margin: 0 0 6px 16px; }

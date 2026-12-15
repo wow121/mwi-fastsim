@@ -42,7 +42,7 @@ function params() {
         <el-select v-model="configs" multiple style="width: 420px" size="small">
           <el-option v-for="c in choices" :key="c.name" :label="c.label" :value="c.name" />
         </el-select>
-        <span class="muted">{{ t("（在“队伍”页保存配装方案后可选）") }}</span>
+        <span class="muted">{{ t("（在右侧栏「配装方案」保存后可选）") }}</span>
       </div>
       <div class="row" style="margin-bottom: 8px">
         <TargetPicker v-model="draft" />

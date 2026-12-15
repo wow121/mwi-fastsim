@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { ElMessage } from "element-plus"
-import { abilityName, call, clone, itemName, loadState, recordRoster, saveTeam, store } from "../api.js"
+import { abilityName, clone, itemName, loadState, recordRoster, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
 import TriggerEditor from "../components/TriggerEditor.vue"
+import { addToParty, isSelected, memberByName, partyMembers, removeFromParty, SOURCE } from "../roster.js"
 
 const SLOTS = [["weapon", tk("武器")], ["off_hand", tk("副手")], ["head", tk("头")], ["body", tk("身体")], ["legs", tk("腿")], ["hands", tk("手")], ["feet", tk("脚")], ["back", tk("背")], ["neck", tk("项链")], ["earrings", tk("耳环")], ["ring", tk("戒指")], ["pouch", tk("袋子")], ["charm", tk("护符")], ["trinket", tk("饰品")], ["belt", tk("腰带")]]
 const SKILLS = [["stamina", tk("耐力")], ["intelligence", tk("智力")], ["attack", tk("攻击")], ["melee", tk("近战")], ["defense", tk("防御")], ["ranged", tk("远程")], ["magic", tk("魔法")]]
@@ -11,18 +13,34 @@ const o = computed(() => store.options)
 // the belt slot only with game data that has belts (test-server data for now)
 const slots = computed(() => SLOTS.filter(([s]) => s !== "belt" || o.value.equipment.belt?.length))
 const dirty = ref(false)
-// the party first (in order), then the team's other characters
-const editable = computed(() => {
-  const sel = store.team.selected.map(id => store.team.members.find(m => String(m.id) === String(id))).filter(Boolean)
-  return [...sel, ...store.team.members.filter(m => !sel.includes(m))]
+// Which character: picked in the right sidebar. ?m=<id> a team member (editable), ?c=<name key>&at=<time>
+// one of a character's saved configs (read only); nothing: the first of the party (or of the team).
+const route = useRoute()
+const router = useRouter()
+const saved = computed(() => {
+  const c = route.query.c && store.roster?.chars?.[String(route.query.c)]
+  const x = c && (c.configs.find(x => String(x.at) === String(route.query.at)) || c.configs[0])
+  return x ? { name: c.name, ...x } : null
 })
-const editing = ref(editable.value[0]?.id ?? null)
-const member = computed(() => store.team.members.find(m => m.id === editing.value))
-// a character the sidebar just put into the party / took out: keep something valid selected
-watch(editable, list => {
-  if (!list.some(m => m.id === editing.value)) editing.value = list[0]?.id ?? null
+// a copy, so the (disabled) form can bind to it
+const savedMember = ref(null)
+watch(saved, x => (savedMember.value = x ? clone(x.config) : null), { immediate: true })
+const teamMember = computed(() => {
+  const id = route.query.m
+  return (id != null && store.team.members.find(m => String(m.id) === String(id))) || partyMembers()[0] || store.team.members[0] || null
 })
-const loadoutName = ref("")
+const readOnly = computed(() => !!saved.value)
+const member = computed(() => (saved.value ? savedMember.value : teamMember.value))
+async function useSaved() {
+  const m = await addToParty(saved.value.name, saved.value, null).catch(() => null)
+  if (m) router.replace({ path: "/team", query: { m: String(m.id) } })
+}
+async function toggleParty() {
+  const m = teamMember.value
+  if (isSelected(m)) await removeFromParty(m)
+  else await addToParty(m.name).catch(() => {})
+}
+const inTeam = computed(() => (saved.value ? memberByName(saved.value.name) : null))
 
 function ensureSlot(m, slot) {
   m.equipment[slot] ||= { itemHrid: "", enhancementLevel: 0 }
@@ -135,28 +153,11 @@ async function reload() {
   await loadState()
   dirty.value = false
 }
-async function saveLoadout() {
-  if (!loadoutName.value.trim()) return ElMessage.warning(t("请输入方案名称"))
-  const list = store.loadouts.filter(l => l.name !== loadoutName.value.trim())
-  list.unshift({ name: loadoutName.value.trim(), savedAt: Date.now(), members: clone(store.team.members), selected: [...store.team.selected] })
-  await call("PUT", "/api/loadouts", list)
-  store.loadouts = list
-  ElMessage.success(t("方案已保存"))
-}
-async function useLoadout(l) {
-  store.team.members = clone(l.members)
-  store.team.selected = [...l.selected]
-  dirty.value = true
-}
-async function deleteLoadout(l) {
-  store.loadouts = store.loadouts.filter(x => x !== l)
-  await call("PUT", "/api/loadouts", store.loadouts)
-}
 </script>
 
 <template>
   <div class="page">
-    <h2>{{ t("队伍") }}</h2>
+    <h2>{{ member ? member.name || t("角色{id}", { id: member.id }) : t("角色") }}</h2>
     <el-alert v-if="!store.team.members.length || store.team.sample" type="info" :closable="false" style="margin-bottom: 12px">
       <template #title>
         {{ store.team.sample ? t("当前是测试队伍。") : t("还没有队伍数据。") }}{{ t("装好") }} <el-link type="primary" href="https://github.com/wow121/mwi-fastsim/raw/main/userscript/mwi-fastsim.user.js" target="_blank">{{ t("mwi-fastsim 油猴脚本") }}</el-link>{{ t("后刷新游戏页面（队长或任一队员的号都行），") }}{{ store.mode === "browser" ? t("左下角显示“已读取”后再刷新本页，会自动导入。") : t("左下角显示“已同步”后再刷新本页。") }}
@@ -175,17 +176,26 @@ async function deleteLoadout(l) {
     <el-card>
       <template #header>
         <div class="row">
-          <b>{{ t("编辑角色") }}</b>
-          <el-radio-group v-model="editing" size="small">
-            <el-radio-button v-for="m in editable" :key="m.id" :value="m.id">{{ m.name || t("角色{id}", { id: m.id }) }}</el-radio-button>
-          </el-radio-group>
-          <span style="flex: 1" />
-          <el-button size="small" @click="reload">{{ t("重新读取") }}</el-button>
-          <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>
+          <template v-if="readOnly">
+            <el-tag type="info">{{ t("历史配置（只读）") }}</el-tag>
+            <span class="muted">{{ dateTime(saved.at) }} · {{ t(SOURCE[saved.source] || saved.source) }}</span>
+            <span style="flex: 1" />
+            <el-button v-if="inTeam" size="small" @click="router.push({ path: '/team', query: { m: String(inTeam.id) } })">{{ t("看队伍里的当前配置") }}</el-button>
+            <el-button size="small" type="primary" @click="useSaved">{{ t("用这份配置出战") }}</el-button>
+          </template>
+          <template v-else-if="member">
+            <el-tag :type="isSelected(member) ? 'success' : 'info'">{{ isSelected(member) ? t("出战") : t("不在出战队伍") }}</el-tag>
+            <el-button size="small" text type="primary" @click="toggleParty">{{ isSelected(member) ? t("移出队伍") : t("加入出战队伍") }}</el-button>
+            <span style="flex: 1" />
+            <el-button size="small" @click="reload">{{ t("重新读取") }}</el-button>
+            <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>
+          </template>
         </div>
-        <div class="muted" style="margin-top: 6px">{{ t("出战队伍在右侧栏调整：把角色拖进去，或点 +。") }}</div>
+        <div class="muted" style="margin-top: 6px">{{ readOnly ? t("这是角色列表里保存的一份历史配置，不能修改；要用它就点「用这份配置出战」。") : t("在右侧栏点别的角色切换；改完点「保存修改」。") }}</div>
       </template>
-      <el-tabs v-if="member" @tab-change="() => {}">
+      <el-empty v-if="!member" :description="t('右侧栏还没有角色')" />
+      <el-form v-else :disabled="readOnly" @submit.prevent>
+      <el-tabs @tab-change="() => {}">
         <el-tab-pane :label="t('装备')">
           <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))">
             <div v-for="[slot, label] in slots" :key="slot" class="row">
@@ -280,25 +290,8 @@ async function deleteLoadout(l) {
           </el-alert>
         </el-tab-pane>
       </el-tabs>
+      </el-form>
     </el-card>
 
-    <el-card>
-      <template #header><b>{{ t("配装方案") }}</b> <span class="muted">{{ t("保存/切换整队配置") }}</span></template>
-      <div class="row" style="margin-bottom: 8px">
-        <el-input v-model="loadoutName" :placeholder="t('方案名称')" size="small" style="width: 200px" />
-        <el-button size="small" @click="saveLoadout">{{ t("保存当前为方案") }}</el-button>
-      </div>
-      <el-table :data="store.loadouts" size="small" :empty-text="t('暂无方案')">
-        <el-table-column prop="name" :label="t('名称')" />
-        <el-table-column :label="t('成员')"><template #default="{ row }">{{ joinList(row.selected.map(id => row.members.find(m => String(m.id) === id)?.name)) }}</template></el-table-column>
-        <el-table-column :label="t('保存时间')" width="180"><template #default="{ row }">{{ dateTime(row.savedAt) }}</template></el-table-column>
-        <el-table-column width="150">
-          <template #default="{ row }">
-            <el-button size="small" text type="primary" @click="useLoadout(row)">{{ t("载入") }}</el-button>
-            <el-button size="small" text type="danger" @click="deleteLoadout(row)">{{ t("删除") }}</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-card>
   </div>
 </template>

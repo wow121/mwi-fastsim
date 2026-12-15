@@ -8,7 +8,7 @@ import { t } from "./i18n.js"
 import "./style.css"
 
 const routes = [
-  { path: "/", redirect: "/team" },
+  { path: "/", redirect: "/simulate" },
   { path: "/team", component: () => import("./pages/Team.vue") },
   { path: "/simulate", component: () => import("./pages/Simulate.vue") },
   { path: "/zones", component: () => import("./pages/Zones.vue") },

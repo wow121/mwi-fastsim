@@ -73,7 +73,7 @@ const comp = keys => keys.map(roleName).join(" + ")
 const rows = computed(() => result.value?.rows || [])
 
 async function addToTeam(row) {
-  await ElMessageBox.confirm(t("把这个配队的 {n} 个角色作为新角色加到队伍里（不勾选出战），可以在“队伍”页查看、模拟或继续优化技能和药品。", { n: row.configs.length }), t("加到队伍"), { type: "info" })
+  await ElMessageBox.confirm(t("把这个配队的 {n} 个角色作为新角色加到队伍里（不勾选出战），可以在右侧栏的角色列表里查看，拖进出战队伍后模拟或继续优化技能和药品。", { n: row.configs.length }), t("加到队伍"), { type: "info" })
   const stampId = Date.now()
   row.configs.forEach((c, i) => {
     const m = clone(c)

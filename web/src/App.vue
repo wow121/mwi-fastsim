@@ -158,7 +158,7 @@ async function switchTestData(v) {
 // matched in both languages (the message comes from the backend in the page's language)
 const noData = computed(() => /还没有游戏数据|No game data yet/.test(error.value)) // i18n-ok
 const menu = [
-  ["/team", tk("队伍")], ["/simulate", tk("模拟")], ["/zones", tk("刷图推荐")], ["/skills", tk("技能与触发优化")],
+  ["/simulate", tk("模拟")], ["/zones", tk("刷图推荐")], ["/skills", tk("技能与触发优化")],
   ["/consumables", tk("药水触发优化")], ["/upgrades", tk("整队提升规划")], ["/goal", tk("目标区域提升")], ["/comp", tk("配队排行")], ["/stat-value", tk("属性价值")], ["/scrolls", tk("卷轴价值")], ["/talisman", tk("符石洗练")], ["/gear-cost", tk("装备获取成本")], ["/labyrinth", tk("迷宫配置推荐")], ["/queue", tk("批量队列")], ["/jobs", tk("任务")],
 ]
 // Ironcow (铁牛) mode lives apart from the market-based pages; titles are t() keys
@@ -199,7 +199,7 @@ if (lastSeen.value === null) {
         <el-link :underline="false" class="muted" @click="openLog" :title="commit ? t('构建 {commit}，点击查看更新日志', { commit }) : t('点击查看更新日志')">{{ version }}</el-link>
         <el-tag v-if="isNew" type="danger" size="small" effect="dark" round style="margin-left: 6px; cursor: pointer" @click="openLog">{{ t("新") }}</el-tag>
       </div>
-      <el-menu :default-active="'/' + (route.path.split('/')[1] || 'team')" router style="border: none">
+      <el-menu :default-active="'/' + (route.path.split('/')[1] || 'simulate')" router style="border: none">
         <el-menu-item v-for="[p, title] in menu" :key="p" :index="p">{{ t(title) }}</el-menu-item>
         <el-menu-item-group :title="t('铁牛')">
           <el-menu-item v-for="[p, title] in ironMenu" :key="p" :index="p">{{ t(title) }}</el-menu-item>
