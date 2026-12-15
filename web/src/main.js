@@ -9,7 +9,8 @@ import "./style.css"
 
 const routes = [
   { path: "/", redirect: "/simulate" },
-  { path: "/team", component: () => import("./pages/Team.vue") },
+  // the team page became the character dialog (right sidebar)
+  { path: "/team", redirect: "/simulate" },
   { path: "/simulate", component: () => import("./pages/Simulate.vue") },
   { path: "/zones", component: () => import("./pages/Zones.vue") },
   { path: "/skills", component: () => import("./pages/Skills.vue") },

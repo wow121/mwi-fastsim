@@ -1,39 +1,43 @@
 <script setup>
+// All settings of one character, in a dialog over whatever page is open (opened from the right sidebar).
+// Non-modal: the page and the sidebar stay usable, clicking another character switches the dialog.
+// A team member is edited on a copy, written back on "保存修改"; a saved roster config is shown read only.
 import { computed, ref, watch } from "vue"
-import { useRoute, useRouter } from "vue-router"
 import { ElMessage } from "element-plus"
-import { abilityName, clone, itemName, loadState, recordRoster, saveTeam, store } from "../api.js"
-import { dateTime, joinList, t, tk } from "../i18n.js"
-import TriggerEditor from "../components/TriggerEditor.vue"
-import { addToParty, isSelected, memberByName, partyMembers, removeFromParty, SOURCE } from "../roster.js"
+import { abilityName, clone, itemName, recordRoster, saveTeam, store } from "../api.js"
+import { dateTime, t, tk } from "../i18n.js"
+import TriggerEditor from "./TriggerEditor.vue"
+import { addToParty, charView, closeView, configKey, isSelected, memberByName, openMember, removeFromParty, SOURCE } from "../roster.js"
 
 const SLOTS = [["weapon", tk("武器")], ["off_hand", tk("副手")], ["head", tk("头")], ["body", tk("身体")], ["legs", tk("腿")], ["hands", tk("手")], ["feet", tk("脚")], ["back", tk("背")], ["neck", tk("项链")], ["earrings", tk("耳环")], ["ring", tk("戒指")], ["pouch", tk("袋子")], ["charm", tk("护符")], ["trinket", tk("饰品")], ["belt", tk("腰带")]]
 const SKILLS = [["stamina", tk("耐力")], ["intelligence", tk("智力")], ["attack", tk("攻击")], ["melee", tk("近战")], ["defense", tk("防御")], ["ranged", tk("远程")], ["magic", tk("魔法")]]
 const o = computed(() => store.options)
 // the belt slot only with game data that has belts (test-server data for now)
 const slots = computed(() => SLOTS.filter(([s]) => s !== "belt" || o.value.equipment.belt?.length))
-const dirty = ref(false)
-// Which character: picked in the right sidebar. ?m=<id> a team member (editable), ?c=<name key>&at=<time>
-// one of a character's saved configs (read only); nothing: the first of the party (or of the team).
-const route = useRoute()
-const router = useRouter()
+const dirty = computed({ get: () => charView.dirty, set: v => (charView.dirty = v) })
 const saved = computed(() => {
-  const c = route.query.c && store.roster?.chars?.[String(route.query.c)]
-  const x = c && (c.configs.find(x => String(x.at) === String(route.query.at)) || c.configs[0])
+  const c = charView.c != null && store.roster?.chars?.[charView.c]
+  const x = c && (c.configs.find(x => x.at === charView.at) || c.configs[0])
   return x ? { name: c.name, ...x } : null
 })
-// a copy, so the (disabled) form can bind to it
-const savedMember = ref(null)
-watch(saved, x => (savedMember.value = x ? clone(x.config) : null), { immediate: true })
-const teamMember = computed(() => {
-  const id = route.query.m
-  return (id != null && store.team.members.find(m => String(m.id) === String(id))) || partyMembers()[0] || store.team.members[0] || null
-})
+const teamMember = computed(() => (charView.c == null && charView.m != null ? store.team.members.find(m => String(m.id) === String(charView.m)) || null : null))
 const readOnly = computed(() => !!saved.value)
-const member = computed(() => (saved.value ? savedMember.value : teamMember.value))
+// what the form edits: a copy of the team member / of the saved config
+const member = ref(null)
+const source = computed(() => (saved.value ? saved.value.config : teamMember.value))
+watch(() => [charView.open, charView.m, charView.c, charView.at], () => {
+  member.value = charView.open && source.value ? clone(source.value) : null
+  dirty.value = false
+}, { immediate: true })
+// the member changed outside (sidebar, an import, an applied optimizer result): follow it unless edited here
+watch(() => (source.value ? configKey(source.value) : null), k => {
+  if (!charView.open) return
+  if (!k) member.value = null
+  else if (!dirty.value) member.value = clone(source.value)
+})
 async function useSaved() {
   const m = await addToParty(saved.value.name, saved.value, null).catch(() => null)
-  if (m) router.replace({ path: "/team", query: { m: String(m.id) } })
+  if (m) openMember(m.id)
 }
 async function toggleParty() {
   const m = teamMember.value
@@ -143,57 +147,46 @@ const shrineOf = h => {
 }
 const houseGroups = computed(() => [[t("战斗房屋"), o.value.houseRooms.filter(h => h.combat)], [t("其他房屋（只加全局经验和稀有发现）"), o.value.houseRooms.filter(h => !h.combat)]])
 async function save() {
-  await saveTeam()
-  // hand-edited configs join each character's recent configs in the right sidebar
-  await recordRoster(store.team.members.filter(m => !String(m.id).startsWith("comp-"))).catch(() => {})
+  const i = store.team.members.findIndex(m => String(m.id) === String(charView.m))
+  if (i < 0) return ElMessage.error(t("这个角色已经不在队伍里"))
+  store.team.members[i] = clone(member.value)
   dirty.value = false
+  await saveTeam()
+  // hand-edited configs join the character's recent configs in the right sidebar
+  if (!String(member.value.id).startsWith("comp-")) await recordRoster([member.value]).catch(() => {})
   ElMessage.success(t("已保存"))
 }
-async function reload() {
-  await loadState()
+function revert() {
+  member.value = clone(source.value)
   dirty.value = false
 }
 </script>
 
 <template>
-  <div class="page">
-    <h2>{{ member ? member.name || t("角色{id}", { id: member.id }) : t("角色") }}</h2>
-    <el-alert v-if="!store.team.members.length || store.team.sample" type="info" :closable="false" style="margin-bottom: 12px">
-      <template #title>
-        {{ store.team.sample ? t("当前是测试队伍。") : t("还没有队伍数据。") }}{{ t("装好") }} <el-link type="primary" href="https://github.com/wow121/mwi-fastsim/raw/main/userscript/mwi-fastsim.user.js" target="_blank">{{ t("mwi-fastsim 油猴脚本") }}</el-link>{{ t("后刷新游戏页面（队长或任一队员的号都行），") }}{{ store.mode === "browser" ? t("左下角显示“已读取”后再刷新本页，会自动导入。") : t("左下角显示“已同步”后再刷新本页。") }}
-      </template>
-    </el-alert>
-
-    <el-alert v-if="store.team.source === 'game' && store.team.missing?.length" type="warning" :closable="false" style="margin-bottom: 12px">
-      <template #title>{{ t("缺少队友数据：{list}。在游戏里点开他们的资料页，脚本会自动补上。", { list: joinList(store.team.missing) }) }}</template>
-    </el-alert>
-
-    <el-alert v-if="store.team.dtoCheck" :type="store.team.dtoCheck.ok === true ? 'success' : store.team.dtoCheck.ok === false ? 'warning' : 'info'" :closable="false" style="margin-bottom: 12px">
-      <template #title>{{ t("数据核对：") }}{{ store.team.dtoCheck.summary }}</template>
-      <div v-for="d in store.team.dtoCheck.diffs || []" :key="d" class="muted">{{ d }}</div>
-    </el-alert>
-
-    <el-card>
-      <template #header>
-        <div class="row">
-          <template v-if="readOnly">
-            <el-tag type="info">{{ t("历史配置（只读）") }}</el-tag>
-            <span class="muted">{{ dateTime(saved.at) }} · {{ t(SOURCE[saved.source] || saved.source) }}</span>
-            <span style="flex: 1" />
-            <el-button v-if="inTeam" size="small" @click="router.push({ path: '/team', query: { m: String(inTeam.id) } })">{{ t("看队伍里的当前配置") }}</el-button>
-            <el-button size="small" type="primary" @click="useSaved">{{ t("用这份配置出战") }}</el-button>
-          </template>
-          <template v-else-if="member">
-            <el-tag :type="isSelected(member) ? 'success' : 'info'">{{ isSelected(member) ? t("出战") : t("不在出战队伍") }}</el-tag>
-            <el-button size="small" text type="primary" @click="toggleParty">{{ isSelected(member) ? t("移出队伍") : t("加入出战队伍") }}</el-button>
-            <span style="flex: 1" />
-            <el-button size="small" @click="reload">{{ t("重新读取") }}</el-button>
-            <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>
-          </template>
-        </div>
-        <div class="muted" style="margin-top: 6px">{{ readOnly ? t("这是角色列表里保存的一份历史配置，不能修改；要用它就点「用这份配置出战」。") : t("在右侧栏点别的角色切换；改完点「保存修改」。") }}</div>
-      </template>
-      <el-empty v-if="!member" :description="t('右侧栏还没有角色')" />
+  <el-dialog :model-value="charView.open" :before-close="() => closeView()" :modal="false" modal-penetrable :lock-scroll="false" :close-on-click-modal="false"
+    draggable append-to-body width="min(1000px, max(640px, calc(100vw - 560px)))" top="6vh" class="char-dialog">
+    <template #header>
+      <div class="row">
+        <b style="font-size: 16px">{{ member ? member.name || t("角色{id}", { id: member.id }) : t("角色") }}</b>
+        <template v-if="readOnly">
+          <el-tag type="info">{{ t("历史配置（只读）") }}</el-tag>
+          <span class="muted">{{ dateTime(saved.at) }} · {{ t(SOURCE[saved.source] || saved.source) }}</span>
+          <span style="flex: 1" />
+          <el-button v-if="inTeam" size="small" @click="openMember(inTeam.id)">{{ t("看队伍里的当前配置") }}</el-button>
+          <el-button size="small" type="primary" @click="useSaved">{{ t("用这份配置出战") }}</el-button>
+        </template>
+        <template v-else-if="teamMember">
+          <el-tag :type="isSelected(teamMember) ? 'success' : 'info'">{{ isSelected(teamMember) ? t("出战") : t("不在出战队伍") }}</el-tag>
+          <el-button size="small" text type="primary" @click="toggleParty">{{ isSelected(teamMember) ? t("移出队伍") : t("加入出战队伍") }}</el-button>
+          <span style="flex: 1" />
+          <el-tag v-if="dirty" type="warning">{{ t("未保存") }}</el-tag>
+          <el-button size="small" :disabled="!dirty" @click="revert">{{ t("撤销修改") }}</el-button>
+          <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>
+        </template>
+      </div>
+      <div class="muted" style="margin-top: 6px">{{ readOnly ? t("这是角色列表里保存的一份历史配置，不能修改；要用它就点「用这份配置出战」。") : t("改完点「保存修改」。窗口开着时，下面的页面照常可用；在右侧栏点别的角色就切换过去。") }}</div>
+    </template>
+      <el-empty v-if="!member" :description="t('这个角色已经不在队伍里')" />
       <el-form v-else :disabled="readOnly" @submit.prevent>
       <el-tabs @tab-change="() => {}">
         <el-tab-pane :label="t('装备')">
@@ -291,7 +284,10 @@ async function reload() {
         </el-tab-pane>
       </el-tabs>
       </el-form>
-    </el-card>
-
-  </div>
+  </el-dialog>
 </template>
+
+<style>
+.char-dialog .el-dialog__body { max-height: 72vh; overflow-y: auto; padding-top: 4px; }
+.char-dialog .el-dialog__header { padding-right: 40px; }
+</style>

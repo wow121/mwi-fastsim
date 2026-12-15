@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watchEffect } from "vue"
 import { useRoute } from "vue-router"
 import { call, changeLang, detectMode, loadRoster, loadState, store } from "./api.js"
 import RosterPanel from "./components/RosterPanel.vue"
+import CharacterDialog from "./components/CharacterDialog.vue"
 import { dateTime, joinList, lang, t, timeOnly, tk } from "./i18n.js"
 import zhCn from "element-plus/es/locale/lang/zh-cn"
 import enEl from "element-plus/es/locale/lang/en"
@@ -265,6 +266,7 @@ if (lastSeen.value === null) {
       </div>
       <RosterPanel v-if="rosterOpen" />
     </el-aside>
+    <CharacterDialog v-if="store.loaded" />
   </el-container>
   <el-dialog v-model="showLog" :title="t('更新日志')" width="min(640px, 92vw)">
     <div class="muted" style="margin-top: -8px; margin-bottom: 8px">{{ t("当前版本 {v}", { v: version }) }}{{ commit ? t("（构建 {commit}）", { commit }) : "" }}</div>

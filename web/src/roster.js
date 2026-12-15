@@ -1,4 +1,5 @@
-// Party / roster operations shared by the right sidebar (RosterPanel.vue) and the character page (Team.vue).
+// Party / roster operations shared by the right sidebar (RosterPanel.vue) and the character dialog (CharacterDialog.vue).
+import { reactive } from "vue"
 import { ElMessage, ElMessageBox } from "element-plus"
 import { clone, saveTeam, store } from "./api.js"
 import { dateTime, t, tk } from "./i18n.js"
@@ -79,4 +80,29 @@ export async function addToParty(name, entry = null, before = null, latest = nul
 export async function removeFromParty(m) {
   store.team.selected = store.team.selected.filter(x => x !== String(m.id))
   await persist()
+}
+
+// ---- the character dialog (CharacterDialog.vue): which character is shown, opened from the sidebar
+// m: a team member's id (editable copy); c + at: one of a roster character's saved configs (read only).
+export const charView = reactive({ open: false, m: null, c: null, at: null, dirty: false })
+/** True when nothing unsaved would be lost (asks first). */
+async function leaveDraft() {
+  if (!charView.open || !charView.dirty) return true
+  try {
+    await ElMessageBox.confirm(t("这个角色有未保存的修改，放弃吗？"), t("未保存的修改"), { type: "warning", confirmButtonText: t("放弃修改"), cancelButtonText: t("继续编辑") })
+    charView.dirty = false
+    return true
+  } catch {
+    return false
+  }
+}
+export async function openMember(id) {
+  if (charView.open && charView.c == null && String(charView.m) === String(id)) return
+  if (await leaveDraft()) Object.assign(charView, { open: true, m: String(id), c: null, at: null, dirty: false })
+}
+export async function openSaved(key, at) {
+  if (await leaveDraft()) Object.assign(charView, { open: true, m: null, c: String(key), at, dirty: false })
+}
+export async function closeView() {
+  if (await leaveDraft()) Object.assign(charView, { open: false, dirty: false })
 }

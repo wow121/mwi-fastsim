@@ -2,17 +2,14 @@
 // Right sidebar: the party (who is simulated, in order), every character ever imported with its last configs,
 // and the team loadouts. Imports never replace the team by themselves: a newly read party waits here until the
 // user chooses to use it. Characters are dragged from the list into the party (or the + button); clicking a
-// character opens all of its settings (the character page, Team.vue).
+// character opens all of its settings in a dialog (CharacterDialog.vue) over the current page.
 import { computed, ref } from "vue"
-import { useRoute, useRouter } from "vue-router"
 import { ElMessage, ElMessageBox } from "element-plus"
 import { call, clone, itemName, loadRoster, loadState, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
-import { addToParty, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
+import { addToParty, charView, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, openMember as openMemberView, openSaved, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
 
 const DND = "application/x-fastsim-roster"
-const route = useRoute()
-const router = useRouter()
 
 const party = computed(() => partyMembers())
 const filter = ref("")
@@ -34,13 +31,12 @@ const inUse = (c, cfg) => {
   return !!m && configKey(m) === configKey(cfg)
 }
 
-// ---- open a character's settings: a team member (editable) or a saved config (read only)
-const onPage = computed(() => route.path === "/team")
-const activeMember = computed(() => (onPage.value && !route.query.c ? String(route.query.m ?? party.value[0]?.id ?? "") : null))
-const activeChar = computed(() => (onPage.value ? (route.query.c ? String(route.query.c) : nameKey(store.team.members.find(m => String(m.id) === activeMember.value)?.name)) : null))
-const activeAt = computed(() => (onPage.value && route.query.c ? Number(route.query.at) : null))
+// ---- open a character's settings (dialog): a team member (editable) or a saved config (read only)
+const activeMember = computed(() => (charView.open && charView.c == null ? String(charView.m) : null))
+const activeChar = computed(() => (!charView.open ? null : charView.c != null ? charView.c : nameKey(store.team.members.find(m => String(m.id) === activeMember.value)?.name)))
+const activeAt = computed(() => (charView.open && charView.c != null ? charView.at : null))
 function openMember(m) {
-  router.push({ path: "/team", query: { m: String(m.id) } })
+  openMemberView(m.id)
 }
 function openChar(c) {
   const m = memberByName(c.name)
@@ -48,7 +44,7 @@ function openChar(c) {
   if (c.configs[0]) openConfig(c, c.configs[0])
 }
 function openConfig(c, x) {
-  router.push({ path: "/team", query: { c: c.key, at: String(x.at) } })
+  openSaved(c.key, x.at)
 }
 
 // ---- pending imported party
@@ -185,6 +181,8 @@ async function dropList(e) {
       </div>
       <div v-if="!party.length" class="muted roster-empty">{{ t("把下面的角色拖到这里（最多 5 人）") }}</div>
     </div>
+    <div v-if="store.team.sample" class="muted roster-note">{{ t("当前是测试队伍：装好油猴脚本后打开游戏页面，读到的角色会自动导入。") }}</div>
+    <div v-if="store.team.source === 'game' && store.team.missing?.length" class="roster-note warn">{{ t("缺少队友数据：{list}。在游戏里点开他们的资料页，脚本会自动补上。", { list: joinList(store.team.missing) }) }}</div>
 
     <div class="roster-title" style="margin-top: 14px">
       <b>{{ t("角色") }}</b><span class="muted">{{ t("每人保留最近 {n} 份配置", { n: 5 }) }}</span>
@@ -264,5 +262,7 @@ async function dropList(e) {
 .roster-caret { width: 12px; cursor: pointer; color: var(--el-text-color-secondary); }
 .roster-configs { margin: 0 0 6px 16px; }
 .roster-empty { padding: 10px 4px; text-align: center; }
+.roster-note { margin-top: 6px; line-height: 1.5; }
+.roster-note.warn { color: var(--el-color-warning); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
