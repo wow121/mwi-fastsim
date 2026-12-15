@@ -49,7 +49,7 @@ function setAdded(i, h, v) {
   else delete added[i][h]
 }
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   return {
     members: members.value, target: target.value, extra: extra.value, objective: objective.value,
     optimize: optimize.value, rounds: rounds.value, allPresets: allPresets.value, crossElement: crossElement.value, consumables: consumables.value, stages: PRESETS[precision.value],

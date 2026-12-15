@@ -58,7 +58,7 @@ const planMember = ref("")
 const planSteps = p => (planMember.value ? p.steps.filter(x => x.memberName === planMember.value) : p.steps)
 
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   if (!plan.value.horizons.length) return ElMessage.warning(t("至少选一个规划天数"))
   const p = plan.value
   return {

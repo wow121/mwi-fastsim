@@ -20,7 +20,7 @@ const out = ref(null)
 const view = ref("team")
 
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   if (target.value.kind === "labyrinth") return ElMessage.warning(t("卷轴在迷宫里不生效，请选择区域或地下城"))
   if (extra.value.seals?.length >= (store.options?.seals?.length || 7)) return ElMessage.warning(t("所有卷轴都已勾选为开着，没有可比较的"))
   return {

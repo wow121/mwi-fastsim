@@ -10,7 +10,7 @@ import { options } from "@app/options.mjs"
 import { decodeGameData } from "@app/gamedata.mjs"
 import { hash53 } from "@app/hash.mjs"
 import { setLang, t } from "@app/lang.mjs"
-import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, simulate, skillPools, teamFromGame, teamFromSite } from "@app/routes-core.mjs"
+import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, simulate, skillPools, teamFromGame, teamFromSite } from "@app/routes-core.mjs"
 import { kvGet, kvSet } from "./kv.js"
 import { Jobs } from "./jobs.js"
 import { WasmPool } from "./pool.js"
@@ -94,6 +94,20 @@ async function applyEnvelope(env) {
   return useGameData(env)
 }
 
+const rosterIO = {
+  loadTeam: () => kvGet("team", EMPTY_TEAM),
+  saveTeam: team => kvSet("team", team),
+  loadRoster: () => kvGet("roster", null),
+  saveRoster: r => kvSet("roster", r),
+}
+/** An imported party: into the roster; replaces the team only when the team is empty. */
+async function takeImport(team, source) {
+  const got = receiveImport(await rosterIO.loadRoster(), await rosterIO.loadTeam(), team, source)
+  await rosterIO.saveRoster(got.roster)
+  if (got.team) await rosterIO.saveTeam(got.team)
+  return got
+}
+
 export async function localApi(method, p, body = {}) {
   if (p === "/api/lang" && method === "PUT") return { lang: setLang(body.lang) }
   if (p === "/api/state" && method === "GET") {
@@ -116,6 +130,10 @@ export async function localApi(method, p, body = {}) {
     await kvSet("team", { ...(await kvGet("team", EMPTY_TEAM)), ...body })
     return { ok: true }
   }
+  {
+    const r = await rosterRoutes(method, p, body, rosterIO)
+    if (r !== undefined) return r
+  }
   if (p === "/api/loadouts" && method === "GET") return kvGet("loadouts", [])
   if (p === "/api/loadouts" && method === "PUT") {
     await kvSet("loadouts", body)
@@ -126,15 +144,15 @@ export async function localApi(method, p, body = {}) {
     await applyEnvelope(env)
     const team = teamFromSite(body)
     team.dtoCheck = { summary: t("浏览器版不核对"), ok: null }
-    await kvSet("team", team)
-    return { ok: true, members: team.members.length, gameData: !!env, dtoCheck: team.dtoCheck }
+    const got = await takeImport(team, "site")
+    return { ok: true, members: team.members.length, gameData: !!env, dtoCheck: team.dtoCheck, applied: got.applied }
   }
   if (p === "/api/game" && method === "POST") {
     const env = body.initClientData ? decodeGameData({ compressedInitClientData: body.initClientData, capturedAt: Date.now() }) : null
     const st = await applyEnvelope(env)
     const { team, reply } = teamFromGame(st.m, body.envelope, await kvGet("team", EMPTY_TEAM))
-    await kvSet("team", team)
-    return reply
+    const got = await takeImport(team, "game")
+    return { ...reply, applied: got.applied }
   }
   const st = await ensureEngine()
   if (p === "/api/options" && method === "GET") return options(st.m, st.book)

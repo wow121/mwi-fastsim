@@ -22,7 +22,7 @@ const members = computed(() => selectedMembers())
 const ran = ref(null)
 
 async function run() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   busy.value = true
   const t0 = performance.now()
   try {

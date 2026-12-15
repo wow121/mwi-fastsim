@@ -20,7 +20,7 @@ import { teamDTO } from "./app/model.mjs"
 import { options } from "./app/options.mjs"
 import { decodeGameData } from "./app/gamedata.mjs"
 import { setLang, t } from "./app/lang.mjs"
-import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, selectedMembers, simulate, skillPools, teamFromGame, teamFromSite } from "./app/routes-core.mjs"
+import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, selectedMembers, simulate, skillPools, teamFromGame, teamFromSite } from "./app/routes-core.mjs"
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1]]] : acc), []))
 const PORT = Number(args.port || 8765)
@@ -165,6 +165,21 @@ function loadTeam() {
   return readJson(path.join(DATA, "team.json"), { members: [], selected: [], settings: {}, syncedAt: 0 })
 }
 
+const ROSTER_FILE = () => path.join(DATA, "roster.json")
+const rosterIO = {
+  loadTeam,
+  saveTeam: team => writeJson(path.join(DATA, "team.json"), team),
+  loadRoster: () => readJson(ROSTER_FILE(), null),
+  saveRoster: r => writeJson(ROSTER_FILE(), r),
+}
+/** An imported party: into the roster; replaces the team only when the team is empty. */
+function takeImport(team, source) {
+  const got = receiveImport(rosterIO.loadRoster(), loadTeam(), team, source)
+  rosterIO.saveRoster(got.roster)
+  if (got.team) rosterIO.saveTeam(got.team)
+  return got
+}
+
 /**
  * Compares our config -> worker DTO conversion with the players the site itself last sent to its
  * worker (captured by the accelerator), for members present in both.
@@ -204,9 +219,9 @@ async function api(req, url, body) {
     const team = teamFromSite(body)
     const players = team.members
     team.dtoCheck = checkDTO(st, team)
-    writeJson(path.join(DATA, "team.json"), team)
-    log(`team synced: ${players.map(pl => pl.name).join(", ")}; DTO check: ${team.dtoCheck?.summary}`)
-    return { ok: true, members: players.length, gameData: !!env, dtoCheck: team.dtoCheck }
+    const got = takeImport(team, "site")
+    log(`team synced: ${players.map(pl => pl.name).join(", ")}${got.applied ? "" : " (roster only)"}; DTO check: ${team.dtoCheck?.summary}`)
+    return { ok: true, members: players.length, gameData: !!env, dtoCheck: team.dtoCheck, applied: got.applied }
   }
   if (p === "/api/game" && req.method === "POST") {
     // from the userscript on the game page: team envelope (current character + teammates'
@@ -215,9 +230,9 @@ async function api(req, url, body) {
     const st = await applyEnvelope(env)
     writeJson(path.join(DATA, "game-envelope.json"), body.envelope)
     const { team, reply } = teamFromGame(st.m, body.envelope, loadTeam())
-    writeJson(path.join(DATA, "team.json"), team)
-    log(`team from game: ${team.members.map(pl => `${pl.name}(${pl.source})`).join(", ")}${team.missing.length ? `; missing ${team.missing.join(", ")}` : ""}`)
-    return reply
+    const got = takeImport(team, "game")
+    log(`team from game: ${team.members.map(pl => `${pl.name}(${pl.source})`).join(", ")}${team.missing.length ? `; missing ${team.missing.join(", ")}` : ""}${got.applied ? "" : " (roster only)"}`)
+    return { ...reply, applied: got.applied }
   }
   if (p === "/api/gamedata" && req.method === "PUT") {
     // switch between the live game data and the test-server preview
@@ -234,6 +249,10 @@ async function api(req, url, body) {
   if (p === "/api/team" && req.method === "PUT") {
     writeJson(path.join(DATA, "team.json"), { ...loadTeam(), ...body })
     return { ok: true }
+  }
+  {
+    const r = await rosterRoutes(req.method, p, body, rosterIO)
+    if (r !== undefined) return r
   }
   if (p === "/api/loadouts" && req.method === "GET") return readJson(path.join(DATA, "loadouts.json"), [])
   if (p === "/api/loadouts" && req.method === "PUT") {

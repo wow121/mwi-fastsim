@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from "vue"
+import { computed, ref, watch } from "vue"
 import { ElMessage } from "element-plus"
-import { abilityName, call, clone, itemName, loadState, saveTeam, store } from "../api.js"
+import { abilityName, call, clone, itemName, loadState, recordRoster, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
 import TriggerEditor from "../components/TriggerEditor.vue"
 
@@ -11,19 +11,19 @@ const o = computed(() => store.options)
 // the belt slot only with game data that has belts (test-server data for now)
 const slots = computed(() => SLOTS.filter(([s]) => s !== "belt" || o.value.equipment.belt?.length))
 const dirty = ref(false)
-const editing = ref(store.team.members[0]?.id ?? null)
+// the party first (in order), then the team's other characters
+const editable = computed(() => {
+  const sel = store.team.selected.map(id => store.team.members.find(m => String(m.id) === String(id))).filter(Boolean)
+  return [...sel, ...store.team.members.filter(m => !sel.includes(m))]
+})
+const editing = ref(editable.value[0]?.id ?? null)
 const member = computed(() => store.team.members.find(m => m.id === editing.value))
+// a character the sidebar just put into the party / took out: keep something valid selected
+watch(editable, list => {
+  if (!list.some(m => m.id === editing.value)) editing.value = list[0]?.id ?? null
+})
 const loadoutName = ref("")
 
-function toggle(id, on) {
-  const sel = store.team.selected.filter(x => x !== String(id))
-  if (on) {
-    if (sel.length >= 5) return ElMessage.warning(t("最多 5 人"))
-    sel.push(String(id))
-  }
-  store.team.selected = sel
-  dirty.value = true
-}
 function ensureSlot(m, slot) {
   m.equipment[slot] ||= { itemHrid: "", enhancementLevel: 0 }
   return m.equipment[slot]
@@ -126,6 +126,8 @@ const shrineOf = h => {
 const houseGroups = computed(() => [[t("战斗房屋"), o.value.houseRooms.filter(h => h.combat)], [t("其他房屋（只加全局经验和稀有发现）"), o.value.houseRooms.filter(h => !h.combat)]])
 async function save() {
   await saveTeam()
+  // hand-edited configs join each character's recent configs in the right sidebar
+  await recordRoster(store.team.members.filter(m => !String(m.id).startsWith("comp-"))).catch(() => {})
   dirty.value = false
   ElMessage.success(t("已保存"))
 }
@@ -173,27 +175,15 @@ async function deleteLoadout(l) {
     <el-card>
       <template #header>
         <div class="row">
-          <b>{{ t("出战成员") }}</b><span class="muted">{{ t("勾选参与模拟和优化的角色（最多 5 人）") }}</span>
+          <b>{{ t("编辑角色") }}</b>
+          <el-radio-group v-model="editing" size="small">
+            <el-radio-button v-for="m in editable" :key="m.id" :value="m.id">{{ m.name || t("角色{id}", { id: m.id }) }}</el-radio-button>
+          </el-radio-group>
           <span style="flex: 1" />
           <el-button size="small" @click="reload">{{ t("重新读取") }}</el-button>
           <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>
         </div>
-      </template>
-      <div class="row">
-        <el-check-tag v-for="m in store.team.members" :key="m.id" :checked="store.team.selected.includes(String(m.id))" @change="v => toggle(m.id, v)">
-          {{ m.name || t("角色{id}", { id: m.id }) }}
-        </el-check-tag>
-      </div>
-    </el-card>
-
-    <el-card>
-      <template #header>
-        <div class="row">
-          <b>{{ t("编辑角色") }}</b>
-          <el-radio-group v-model="editing" size="small">
-            <el-radio-button v-for="m in store.team.members" :key="m.id" :value="m.id">{{ m.name || t("角色{id}", { id: m.id }) }}</el-radio-button>
-          </el-radio-group>
-        </div>
+        <div class="muted" style="margin-top: 6px">{{ t("出战队伍在右侧栏调整：把角色拖进去，或点 +。") }}</div>
       </template>
       <el-tabs v-if="member" @tab-change="() => {}">
         <el-tab-pane :label="t('装备')">

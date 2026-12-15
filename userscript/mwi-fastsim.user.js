@@ -2,7 +2,7 @@
 // @name         MWI 战斗工具
 // @name:en      MWI Combat Tools
 // @namespace    mwi-fastsim
-// @version      0.5.1
+// @version      0.5.2
 // @description  游戏页面：读取当前角色和队友数据发给本地工具 / 网页版（铁牛角色自动进铁牛队伍）；战斗模拟网站：模拟转发到本地 Rust 引擎加速
 // @description:en Game page: reads your character and teammates for the local tool / web version (wow121.github.io/mwi-fastsim); ironcow characters go to the ironcow team; combat sim site: runs simulations on the local Rust engine
 // 网页版：https://wow121.github.io/mwi-fastsim/ ；部署在自己的域名上、或在本机静态运行（如 http://localhost:5173）时，照下面的写法加一行 @match。
@@ -353,7 +353,9 @@
           const r = await post(ironcow ? "/api/ironcow/game" : "/api/game", body)
           if (body.initClientData) lastClientData = initClientData
           const miss = r.missing?.length ? L(`（缺：${r.missing.join("、")}，在游戏里点开他们的资料）`, ` (missing: ${r.missing.join(", ")}; open their profiles in the game)`) : ""  // i18n-ok
-          badge(L(`已同步 ${r.members} 人`, `synced ${r.members} characters`) + miss, !r.missing?.length)  // i18n-ok
+          // the tool keeps the team unless it was empty; a changed party waits there for the user's choice
+          const head = r.applied === false ? L(`已读取 ${r.members} 人，在工具页右侧选择是否替换队伍`, `read ${r.members} characters; choose in the tool's right sidebar whether to replace the party`) : L(`已同步 ${r.members} 人`, `synced ${r.members} characters`)  // i18n-ok
+          badge(head + miss, !r.missing?.length)
         } catch (e) {
           // no local server: the web version picks it up when opened
           const miss = missing.length ? L(`（缺：${missing.join("、")}，在游戏里点开他们的资料）`, ` (missing: ${missing.join(", ")}; open their profiles in the game)`) : ""  // i18n-ok

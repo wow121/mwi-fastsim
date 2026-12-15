@@ -21,7 +21,7 @@ const out = ref(null)
 
 function params() {
   const members = selectedMembers()
-  if (!members.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   const all = [...o.value.zones, ...o.value.dungeons]
   const targets = []
   const tooBig = []

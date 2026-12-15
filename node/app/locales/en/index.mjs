@@ -5,5 +5,6 @@ import opt2 from "./opt2.mjs"
 import laby from "./laby.mjs"
 import talisman from "./talisman.mjs"
 import comp from "./comp.mjs"
+import roster from "./roster.mjs"
 
-export default Object.assign({}, comp, talisman, laby, opt2, opt1, app)
+export default Object.assign({}, roster, comp, talisman, laby, opt2, opt1, app)

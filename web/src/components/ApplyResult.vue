@@ -1,6 +1,6 @@
 <script setup>
 import { ElMessage, ElMessageBox } from "element-plus"
-import { clone, saveTeam, store } from "../api.js"
+import { clone, recordRoster, saveTeam, store } from "../api.js"
 import { t } from "../i18n.js"
 
 // Writes optimized member configs back into the team (matched by id).
@@ -12,6 +12,7 @@ async function apply() {
     if (i >= 0) store.team.members[i] = clone(m)
   }
   await saveTeam()
+  await recordRoster(props.members).catch(() => {})
   ElMessage.success(t("已应用并保存"))
 }
 </script>

@@ -23,7 +23,7 @@ const out = ref(null)
 const tab = ref("0")
 
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   if (!analyze.value.length) return ElMessage.warning(t("至少选一个要分析的成员"))
   if (!groups.value.length) return ElMessage.warning(t("至少选一项属性"))
   // healing amplify stays on for healers when the default selection is unchanged

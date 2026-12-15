@@ -35,6 +35,8 @@ export const store = reactive({
   market: null,
   options: null,
   loadouts: [],
+  // every imported character with its last configs, and the imported party waiting to be used
+  roster: { chars: {}, pending: null },
 })
 
 export async function loadState() {
@@ -49,6 +51,7 @@ export async function loadState() {
   store.market = st.market
   store.options = opts
   store.loadouts = loadouts
+  store.roster = await call("GET", "/api/roster").catch(() => store.roster)
   store.loaded = true
 }
 
@@ -61,6 +64,18 @@ export async function changeLang(v) {
 
 export async function saveTeam() {
   await call("PUT", "/api/team", { members: store.team.members, selected: store.team.selected, settings: store.team.settings })
+}
+
+/** Reloads the roster; reloads the team too when an import replaced it (first import into an empty team). */
+export async function loadRoster() {
+  const r = await call("GET", "/api/roster")
+  store.roster = r
+  if (store.loaded && r.teamSyncedAt && r.teamSyncedAt !== (store.team.syncedAt || 0)) await loadState()
+}
+/** Keeps these members' current configs in the roster (hand edits, applied optimizer results). */
+export async function recordRoster(members) {
+  await call("POST", "/api/roster/record", { members, source: "edit" })
+  await loadRoster()
 }
 
 export function selectedMembers() {

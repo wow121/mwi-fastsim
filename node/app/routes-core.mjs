@@ -168,3 +168,119 @@ export function jobRoutes(jobs, st, method, p, body) {
   if (method === "DELETE") return { ok: jobs.remove(jm[1]) }
   return undefined
 }
+
+// ------------------------------------------------------------------ character roster
+// Imports (game page / sim site) no longer replace the team: every imported character goes into the
+// roster (its last ROSTER_KEEP configs), and the imported party waits as `pending` until the user
+// chooses to use it. Only an empty (or sample) team takes an import right away.
+// Roster shape: { chars: { [lower-case name]: { name, updatedAt, configs: [{ at, source, config }] } }, pending }
+// source: "game" | "site" | "edit" (saved on the Team page / applied optimizer result) | "team" (seeded from the old team)
+export const ROSTER_KEEP = 5
+
+const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
+/** A member config without what only places it in a team (id, selected), for comparing. */
+function configKey(c) {
+  const { id, selected, ...rest } = c || {}
+  return JSON.stringify(sortKeys(rest))
+}
+const nameKey = m => String(m?.name || "").trim().toLowerCase()
+
+export function recordRoster(roster, members, source, at = Date.now()) {
+  const r = roster?.chars ? roster : { chars: {}, pending: roster?.pending ?? null }
+  for (const m of members || []) {
+    const k = nameKey(m)
+    if (!k) continue
+    const cfg = JSON.parse(JSON.stringify(m))
+    delete cfg.selected
+    const c = (r.chars[k] ||= { name: String(m.name).trim(), configs: [] })
+    c.name = String(m.name).trim()
+    const key = configKey(cfg)
+    // the same config again moves to the top with the new time
+    c.configs = [{ at, source, config: cfg }, ...c.configs.filter(x => configKey(x.config) !== key)].slice(0, ROSTER_KEEP)
+    c.updatedAt = at
+  }
+  return r
+}
+
+/** Whether the team's party already is exactly the imported party (same names, same configs). */
+function sameParty(team, imported) {
+  const a = selectedMembers(team), b = selectedMembers(imported)
+  if (a.length !== b.length) return false
+  const key = list => list.map(m => `${nameKey(m)}\u0000${configKey(m)}`).sort().join("\u0001")
+  return key(a) === key(b)
+}
+
+/** An import from the game / sim site: into the roster, and pending unless the team is empty. */
+export function receiveImport(roster, team, imported, source) {
+  const r = recordRoster(roster, imported.members, source, imported.syncedAt || Date.now())
+  if (!team?.members?.length || team.sample) {
+    r.pending = null
+    return { roster: r, team: imported, applied: true }
+  }
+  r.pending = sameParty(team, imported) ? null : { at: imported.syncedAt || Date.now(), source, team: imported }
+  return { roster: r, team: null, applied: false, same: !r.pending }
+}
+
+/** The roster, seeded from the team the first time (data kept before the roster existed). */
+function rosterOf(roster, team) {
+  if (roster?.chars && (Object.keys(roster.chars).length || roster.seeded)) return roster
+  const seedFrom = (team?.sample ? [] : team?.members || []).filter(m => !String(m.id).startsWith("comp-"))
+  const r = recordRoster(roster, seedFrom, "team", team?.syncedAt || Date.now())
+  r.seeded = true
+  return r
+}
+
+/**
+ * /api/roster*: `io` = { loadTeam, saveTeam, loadRoster, saveRoster } (async or not).
+ * Returns undefined for other paths.
+ */
+export async function rosterRoutes(method, p, body, io) {
+  if (!p.startsWith("/api/roster")) return undefined
+  const team = await io.loadTeam()
+  const roster = rosterOf(await io.loadRoster(), team)
+  if (p === "/api/roster" && method === "GET") {
+    await io.saveRoster(roster)
+    return { ...roster, teamSyncedAt: team.syncedAt || 0 }
+  }
+  if (p === "/api/roster/apply" && method === "POST") {
+    // use the pending imported party as the team (other characters of the team stay, unselected)
+    const pend = roster.pending
+    if (!pend) throw new Error(t("没有待使用的队伍"))
+    const imp = JSON.parse(JSON.stringify(pend.team))
+    const names = new Set(imp.members.map(nameKey))
+    const kept = (team.sample ? [] : team.members || []).filter(m => !names.has(nameKey(m)))
+    const ids = new Set(imp.members.map(m => String(m.id)))
+    for (const m of kept) if (ids.has(String(m.id))) m.id = uniqueId(m.id, [...imp.members, ...kept])
+    const next = { ...imp, members: [...imp.members, ...kept], selected: imp.selected }
+    // the game page carries no sim settings: keep the team's
+    if (pend.source === "game") next.settings = team.sample ? {} : team.settings || {}
+    roster.pending = null
+    await io.saveTeam(next)
+    await io.saveRoster(roster)
+    return { ok: true }
+  }
+  if (p === "/api/roster/dismiss" && method === "POST") {
+    roster.pending = null
+    await io.saveRoster(roster)
+    return { ok: true }
+  }
+  if (p === "/api/roster/record" && method === "POST") {
+    await io.saveRoster(recordRoster(roster, body.members, body.source || "edit"))
+    return { ok: true }
+  }
+  if (p === "/api/roster/delete" && method === "POST") {
+    const k = String(body.name || "").trim().toLowerCase()
+    if (body.at != null && roster.chars[k]) roster.chars[k].configs = roster.chars[k].configs.filter(x => x.at !== body.at)
+    if (body.at == null || !roster.chars[k]?.configs.length) delete roster.chars[k]
+    await io.saveRoster(roster)
+    return { ok: true }
+  }
+  return undefined
+}
+
+/** An id not used by any of `list` (based on `id`). */
+export function uniqueId(id, list) {
+  const used = new Set(list.map(m => String(m.id)))
+  if (!used.has(String(id))) return String(id)
+  for (let i = 2; ; i++) if (!used.has(`${id}-${i}`)) return `${id}-${i}`
+}

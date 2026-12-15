@@ -18,7 +18,7 @@ const swapItems = ref(true)
 const result = ref(null)
 
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   return { members: members.value, target: target.value, extra: extra.value, objective: objective.value, optimize: optimize.value, rounds: rounds.value, swapItems: swapItems.value }
 }
 /** Final food/drink setup of every member, slot by slot, next to the original. */

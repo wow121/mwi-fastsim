@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onMounted, ref, watchEffect } from "vue"
+import { computed, onMounted, onUnmounted, ref, watchEffect } from "vue"
 import { useRoute } from "vue-router"
-import { call, changeLang, detectMode, loadState, store } from "./api.js"
+import { call, changeLang, detectMode, loadRoster, loadState, store } from "./api.js"
+import RosterPanel from "./components/RosterPanel.vue"
 import { dateTime, joinList, lang, t, timeOnly, tk } from "./i18n.js"
 import zhCn from "element-plus/es/locale/lang/zh-cn"
 import enEl from "element-plus/es/locale/lang/en"
@@ -29,7 +30,18 @@ function applyDark() {
   localStorage.setItem("fastsim-dark", dark.value ? "1" : "0")
 }
 // browser mode: the userscript hands over what it captured on the game page / the sim site
+let importing = false
 async function onUserscript(e) {
+  // the page asks again every few seconds: one hand-over at a time
+  if (importing) return
+  importing = true
+  try {
+    await takeUserscript(e)
+  } finally {
+    importing = false
+  }
+}
+async function takeUserscript(e) {
   const d = e.data
   if (e.origin === location.origin && d?.source === "mwi-fastsim-ironcow-userscript" && d.type === "ironcow") return onIroncow(d)
   if (e.origin !== location.origin || d?.source !== "mwi-fastsim-userscript" || d.type !== "data") return
@@ -40,8 +52,16 @@ async function onUserscript(e) {
     try {
       const r = await call("POST", path, d[k].body)
       localStorage.setItem("fastsim-userscript-seen", String(d[k].capturedAt))
-      ElMessage.success(t("已从{label}导入 {n} 人", { label: t(label), n: r.members }) + (r.missing?.length ? t("（缺：{list}）", { list: joinList(r.missing) }) : ""))
-      await loadState()
+      const miss = r.missing?.length ? t("（缺：{list}）", { list: joinList(r.missing) }) : ""
+      // the team is only replaced when it was empty; otherwise the party waits in the right sidebar
+      if (r.applied !== false) {
+        ElMessage.success(t("已从{label}导入 {n} 人", { label: t(label), n: r.members }) + miss)
+        await loadState()
+      } else {
+        if (store.loaded) await loadRoster()
+        else await loadState()
+        if (store.roster?.pending) ElMessage.info(t("从{label}读到新的队伍（{n} 人），已记到右侧角色列表；要换队伍请在右侧点「替换当前队伍」", { label: t(label), n: r.members }) + miss)
+      }
       error.value = ""
     } catch (err) {
       ElMessage.error(t("从{label}导入失败：{msg}", { label: t(label), msg: err.message }))
@@ -90,7 +110,22 @@ onMounted(async () => {
     error.value = e.message
   }
   if (store.mode === "browser") window.postMessage({ source: "mwi-fastsim-page", type: "hello" }, location.origin)
+  // new captures while the page is open: ask the userscript again (browser mode) / re-read the roster (local server)
+  poll = setInterval(() => {
+    if (document.hidden || !store.loaded) return
+    if (store.mode === "browser") window.postMessage({ source: "mwi-fastsim-page", type: "hello" }, location.origin)
+    else loadRoster().catch(() => {})
+  }, 5000)
 })
+let poll = null
+onUnmounted(() => clearInterval(poll))
+// right sidebar: party + characters (not on the ironcow page, which has its own team)
+const rosterOpen = ref(localStorage.getItem("fastsim-roster-open") !== "0")
+function toggleRoster() {
+  rosterOpen.value = !rosterOpen.value
+  localStorage.setItem("fastsim-roster-open", rosterOpen.value ? "1" : "0")
+}
+const showRoster = computed(() => store.loaded && !route.path.startsWith("/ironcow"))
 const engineLabel = e => (e.mode === "rust" ? t("Rust 原生") : e.mode === "wasm" || String(e.mode).startsWith("wasm") ? t("Rust wasm（浏览器）") : t("原版 JS"))
 const SCRIPT_URL = "https://github.com/wow121/mwi-fastsim/raw/main/userscript/mwi-fastsim.user.js"
 const REPO_URL = "https://github.com/wow121/mwi-fastsim"
@@ -222,6 +257,14 @@ if (lastSeen.value === null) {
       </router-view>
       <div v-else-if="!error" class="page muted">{{ t("加载中…") }}{{ store.mode === "browser" ? t("（浏览器模式：下载市场价并启动引擎，第一次要几秒）") : "" }}</div>
     </el-main>
+    <el-aside v-if="showRoster" :width="rosterOpen ? '270px' : '34px'" class="roster-aside">
+      <div class="roster-toggle" :title="rosterOpen ? t('收起') : t('展开队伍与角色')" @click="toggleRoster">
+        <span>{{ rosterOpen ? "»" : "«" }}</span>
+        <span v-if="!rosterOpen" class="roster-vertical">{{ t("队伍与角色") }}</span>
+        <span v-if="!rosterOpen && store.roster?.pending" class="roster-dot" :title="t('有新读到的队伍')" />
+      </div>
+      <RosterPanel v-if="rosterOpen" />
+    </el-aside>
   </el-container>
   <el-dialog v-model="showLog" :title="t('更新日志')" width="min(640px, 92vw)">
     <div class="muted" style="margin-top: -8px; margin-bottom: 8px">{{ t("当前版本 {v}", { v: version }) }}{{ commit ? t("（构建 {commit}）", { commit }) : "" }}</div>

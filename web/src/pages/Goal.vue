@@ -35,7 +35,7 @@ const optimize = ref(members.value.map((_, i) => i))
 const result = ref(null)
 
 function params() {
-  if (!members.value.length) return ElMessage.warning(t("先在“队伍”页勾选出战成员"))
+  if (!members.value.length) return ElMessage.warning(t("先在右侧栏把角色拖进出战队伍"))
   const p = plan.value
   return {
     members: members.value, goal: goal.value, current: current.value, extra: extra.value, optimize: optimize.value,
