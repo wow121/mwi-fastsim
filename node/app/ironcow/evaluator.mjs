@@ -6,7 +6,7 @@
 // party fights together).
 import { compilePayload } from "../engine-core.mjs"
 import { buildPayload } from "../model.mjs"
-import { activePlayer, dungeonInfo, effectiveTime, outOfManaRatio, playerDrops, runs } from "../metrics.mjs"
+import { activePlayer, dungeonInfo, effectiveTime, outOfManaRatio, playerDrops, runs, takesEntryKey } from "../metrics.mjs"
 import { OBJECTIVE_FORMATS, spread } from "../evaluator.mjs"
 import { CraftTimes } from "./craft.mjs"
 import { t, tk } from "../lang.mjs"
@@ -72,7 +72,7 @@ export class IronMetrics {
     for (const u of rewards) {
       const s = Math.max(0, num(u?.amount))
       if (s <= 0) continue
-      if (!String(u.itemHrid || "").endsWith("_refinement_chest")) add(out, entry, s)
+      if (takesEntryKey(this.maps, u.itemHrid)) add(out, entry, s)
       add(out, String(this.maps.itemDetailMap[u.itemHrid]?.openKeyItemHrid || ""), s)
     }
     return out

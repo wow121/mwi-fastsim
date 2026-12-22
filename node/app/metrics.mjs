@@ -144,12 +144,17 @@ function dungeonRewards(maps, r, pid, drops) {
   return out
 }
 
+/** One entry key per main chest: refinement chests and loose rewards (purity rune, test server 2026-12-21) use none. */
+export function takesEntryKey(maps, hrid) {
+  return Array.isArray(maps.openableLootDropMap?.[hrid]) && !String(hrid || "").endsWith("_refinement_chest")
+}
+
 function dungeonKeyCosts(maps, r, rewards, costs) {
   const key = String(dungeonInfo(maps, r)?.keyItemHrid || "")
   for (const u of rewards) {
     const s = Math.max(0, num(u?.amount, 0))
     if (s <= 0) continue
-    if (!String(u.itemHrid || "").endsWith("_refinement_chest")) addKeyCost(maps, costs, key, s)
+    if (takesEntryKey(maps, u.itemHrid)) addKeyCost(maps, costs, key, s)
     addKeyCost(maps, costs, String(maps.itemDetailMap[u.itemHrid]?.openKeyItemHrid || ""), s)
   }
 }

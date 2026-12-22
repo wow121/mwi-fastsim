@@ -138,9 +138,48 @@ struct Status {
     done: bool,
 }
 
-fn status(lines: &[Line], target: &[(usize, u32)]) -> Status {
+/// What the talisman must hold: every `spec` type at its grade, plus any `need` lines of the `pool` types
+/// (never a `spec` type) at grade `min` or better.
+struct Goal {
+    spec: Vec<(usize, u32)>,
+    pool: Vec<bool>,
+    need: usize,
+    min: u32,
+}
+
+impl Goal {
+    fn total(&self) -> usize {
+        self.spec.len() + self.need
+    }
+    /// Could a line of this type count towards the goal?
+    fn wants(&self, t: usize) -> bool {
+        self.spec.iter().any(|q| q.0 == t) || (self.need > 0 && self.pool[t])
+    }
+    /// The grade each line has to reach, 0 for spare lines: of the pool lines only the best `need` count.
+    fn required(&self, lines: &[Line]) -> Vec<u32> {
+        let mut out: Vec<u32> = lines.iter().map(|l| self.spec.iter().find(|q| q.0 == l.t).map_or(0, |q| q.1)).collect();
+        if self.need > 0 {
+            let mut p: Vec<usize> = (0..lines.len()).filter(|&i| self.pool[lines[i].t]).collect();
+            p.sort_by(|&a, &b| lines[b].g.cmp(&lines[a].g));
+            for &i in p.iter().take(self.need) {
+                out[i] = self.min;
+            }
+        }
+        out
+    }
+}
+
+fn status(lines: &[Line], goal: &Goal) -> Status {
     let (mut types, mut ok, mut deficit) = (0, 0, 0);
-    for &(t, min) in target {
+    if goal.need > 0 {
+        let mut g: Vec<u32> = lines.iter().filter(|l| goal.pool[l.t]).map(|l| l.g).collect();
+        g.sort_by(|a, b| b.cmp(a));
+        g.truncate(goal.need);
+        types += g.len();
+        ok += g.iter().filter(|&&x| x >= goal.min).count();
+        deficit += g.iter().map(|&x| goal.min.saturating_sub(x)).sum::<u32>() + goal.min * (goal.need - g.len()) as u32;
+    }
+    for &(t, min) in &goal.spec {
         match lines.iter().find(|l| l.t == t) {
             Some(l) => {
                 types += 1;
@@ -153,7 +192,7 @@ fn status(lines: &[Line], target: &[(usize, u32)]) -> Status {
             None => deficit += min,
         }
     }
-    Status { types, ok, deficit, done: ok == target.len() }
+    Status { types, ok, deficit, done: ok == goal.total() }
 }
 
 fn better(a: &Status, b: &Status, prio_ok: bool) -> bool {
@@ -179,7 +218,7 @@ fn shuffle(v: &mut [usize], r: &mut Rng) {
 
 struct Ctx<'a> {
     m: &'a Model,
-    target: &'a [(usize, u32)],
+    goal: &'a Goal,
     plain_total: f64,
     focus_w: Vec<f64>,
     focus_total: f64,
@@ -257,13 +296,13 @@ fn lines_json(lines: &[Line]) -> Value {
 #[allow(clippy::too_many_arguments)]
 fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, prices: &[f64; N_ITEMS], r: &mut Rng, max_cost: f64, max_steps: u64, log: bool) -> RunOut {
     let m = c.m;
-    let target = c.target;
+    let goal = c.goal;
     let mut lines = start.to_vec();
     let mut lock = start_lock;
     let mut bound = lock.is_some();
     // a lock on a line the target does not need is taken off first (assumed free)
     if let Some(i) = lock {
-        if !target.iter().any(|q| q.0 == lines[i].t) {
+        if !goal.wants(lines[i].t) {
             lock = None;
             bound = false;
         }
@@ -273,7 +312,7 @@ fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, p
         o.counts[item] += n;
         o.cost += prices[item] * n;
     };
-    let want = if st.add_max { m.max_lines } else { target.len().max(lines.len()) };
+    let want = if st.add_max { m.max_lines } else { goal.total().max(lines.len()) };
     while lines.len() < want {
         let n = lines.len() + 1;
         let (item, cnt) = if n == 1 { (CORE1, 1.0) } else { m.add_cost[n] };
@@ -286,11 +325,12 @@ fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, p
             l.push(json!({"op": "add", "lines": lines_json(&lines), "taken": true}));
         }
     }
-    let mut cur = status(&lines, target);
+    let mut cur = status(&lines, goal);
     while !cur.done && o.steps < max_steps && o.cost < max_cost {
         o.steps += 1;
         if !bound && st.lock != 0 && lines.len() >= 2 {
-            if let Some(i) = lines.iter().position(|l| target.iter().any(|q| q.0 == l.t && (st.lock == 2 || l.g >= q.1))) {
+            let req = goal.required(&lines);
+            if let Some(i) = (0..lines.len()).find(|&i| req[i] > 0 && (st.lock == 2 || lines[i].g >= req[i])) {
                 pay(&mut o, BIND, 1.0);
                 lock = Some(i);
                 bound = true;
@@ -300,13 +340,14 @@ fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, p
                 continue;
             }
         }
-        let missing = target.len() - cur.types;
+        let missing = goal.total() - cur.types;
         let mut op = if missing >= 2 { st.type_op } else if missing == 1 { st.last_type_op } else { st.grade_op };
         let unlocked = lines.len() - lock.map_or(0, |_| 1);
         if op == ATTUNE_PLUS {
             let free = |i: usize| Some(i) != lock;
-            let spare = (0..lines.len()).filter(|&i| free(i) && !target.iter().any(|q| q.0 == lines[i].t)).map(|i| lines[i].g).max();
-            let short = (0..lines.len()).filter(|&i| free(i) && target.iter().any(|q| q.0 == lines[i].t && lines[i].g < q.1)).map(|i| lines[i].g).min();
+            let req = goal.required(&lines);
+            let spare = (0..lines.len()).filter(|&i| free(i) && req[i] == 0).map(|i| lines[i].g).max();
+            let short = (0..lines.len()).filter(|&i| free(i) && lines[i].g < req[i]).map(|i| lines[i].g).min();
             op = match (spare, short) {
                 (Some(a), Some(b)) if a > b && unlocked >= 2 => EXCHANGE,
                 _ => ATTUNE,
@@ -320,7 +361,7 @@ fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, p
         }
         pay(&mut o, op, 1.0);
         let next_lines = apply(c, &lines, lock, op, r);
-        let next = status(&next_lines, target);
+        let next = status(&next_lines, goal);
         let take = better(&next, &cur, st.prio_ok);
         if let Some(l) = o.log.as_mut() {
             l.push(json!({"op": OP_NAMES[op], "lines": lines_json(&next_lines), "taken": take}));
@@ -334,13 +375,14 @@ fn run_once(c: &Ctx, start: &[Line], start_lock: Option<usize>, st: &Strategy, p
     o
 }
 
-/// Job `{"talisman": {model, start: {lines: [[type, grade]], lock}, target: [[type, min]], strategy,
+/// Job `{"talisman": {model, start: {lines: [[type, grade]], lock}, target: [[type, min]], pool?: {types: [type],
+/// need, min}, strategy,
 /// prices: [10], runs, seed, maxCost, maxSteps, logRun}}` -> `{costs: [cost | -1 (not reached)], steps,
 /// counts: [10], log?}` (`log`: the steps of run number `logRun`)
 pub fn run(job: &Value) -> Result<Value, String> {
     let m = parse_model(job.get("model").ok_or("talisman job without model")?)?;
     let pair = |v: &Value| -> (usize, u32) { (v.get(0).and_then(|x| x.as_u64()).unwrap_or(0) as usize, v.get(1).and_then(|x| x.as_u64()).unwrap_or(1) as u32) };
-    let target: Vec<(usize, u32)> = job.get("target").and_then(|x| x.as_array()).ok_or("no target")?.iter().map(pair).collect();
+    let spec: Vec<(usize, u32)> = job.get("target").and_then(|x| x.as_array()).ok_or("no target")?.iter().map(pair).collect();
     let s = job.get("start").ok_or("no start")?;
     let start: Vec<Line> = s.get("lines").and_then(|x| x.as_array()).map(|a| a.iter().map(|v| { let (t, g) = pair(v); Line { t, g } }).collect()).unwrap_or_default();
     let start_lock = s.get("lock").and_then(|x| x.as_i64()).filter(|&i| i >= 0 && (i as usize) < start.len()).map(|i| i as usize);
@@ -360,7 +402,23 @@ pub fn run(job: &Value) -> Result<Value, String> {
             prices[i] = v.as_f64().unwrap_or(0.0);
         }
     }
-    let target_types: Vec<usize> = target.iter().map(|q| q.0).collect();
+    // the pool's types in the caller's order: the first ones get the focus picks left over by the target
+    let pv = job.get("pool");
+    let mut pool = vec![false; m.w.len()];
+    let mut pool_types: Vec<usize> = Vec::new();
+    for t in pv.and_then(|p| p.get("types")).and_then(|x| x.as_array()).into_iter().flatten().filter_map(|x| x.as_u64()) {
+        let t = t as usize;
+        if t < pool.len() && !pool[t] && !spec.iter().any(|q| q.0 == t) {
+            pool[t] = true;
+            pool_types.push(t);
+        }
+    }
+    let need = pv.map_or(0, |p| num(p, "need", 0.0) as usize).min(pool_types.len());
+    let goal = Goal { spec, pool, need, min: pv.map_or(1, |p| num(p, "min", 1.0) as u32) };
+    if goal.total() == 0 || goal.total() > m.max_lines {
+        return Err(format!("talisman goal of {} lines", goal.total()));
+    }
+    let target_types: Vec<usize> = goal.spec.iter().map(|q| q.0).chain(pool_types.iter().copied().filter(|_| need > 0)).collect();
     let mut focus_w = m.w.clone();
     let mut picks = 0;
     for &t in &target_types {
@@ -369,7 +427,7 @@ pub fn run(job: &Value) -> Result<Value, String> {
             picks += 1;
         }
     }
-    let c = Ctx { m: &m, target: &target, plain_total: m.w.iter().sum(), focus_total: focus_w.iter().sum(), focus_w };
+    let c = Ctx { m: &m, goal: &goal, plain_total: m.w.iter().sum(), focus_total: focus_w.iter().sum(), focus_w };
     let runs = num(job, "runs", 100.0) as u64;
     let max_cost = job.get("maxCost").and_then(|x| x.as_f64()).unwrap_or(f64::INFINITY);
     let max_steps = num(job, "maxSteps", 20000.0) as u64;

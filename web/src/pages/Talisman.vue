@@ -23,18 +23,19 @@ const saved = (() => {
 })()
 const start = ref(saved.start || { lines: [], lockHrid: "" })
 const target = ref(saved.target || [])
+const pool = ref(saved.pool || { hrids: [], need: 1, min: 4 })
 const prices = ref(saved.prices || {})
 const weights = ref(saved.weights || [32, 16, 8, 4, 2, 1])
 const runs = ref(saved.runs || 400)
-watch([start, target, prices, weights, runs], () => {
+watch([start, target, pool, prices, weights, runs], () => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ start: start.value, target: target.value, prices: prices.value, weights: weights.value, runs: runs.value }))
+    localStorage.setItem(KEY, JSON.stringify({ start: start.value, target: target.value, pool: pool.value, prices: prices.value, weights: weights.value, runs: runs.value }))
   } catch {}
 }, { deep: true })
 
 const items = computed(() => o.value?.talismanItems || [])
-const priceOf = it => prices.value[it.hrid] ?? (it.ask || it.sell)
-const priceNote = it => (prices.value[it.hrid] != null ? t("手填") : it.ask ? t("市场卖一价") : t("商店卖价（占位）"))
+const priceOf = it => prices.value[it.hrid] ?? (it.ask || it.est || it.sell)
+const priceNote = it => (prices.value[it.hrid] != null ? t("手填") : it.ask ? t("市场卖一价") : it.est ? t("按配方估算") : t("商店卖价（占位）"))
 function setPrice(h, v) {
   prices.value = { ...prices.value, [h]: Math.max(0, Number(v) || 0) }
 }
@@ -76,13 +77,19 @@ const setStart = (j, f, v) => {
   if (!start.value.lines.some(l => l.hrid === start.value.lockHrid)) start.value.lockHrid = ""
 }
 const setTarget = (j, f, v) => (target.value = setLine(target.value, j, f, v, { hrid: "", min: 1 }))
+// "any n of these": good modifiers for mages by the combat sim (G6 lines on 3 mages, golem cave T4, 2026-12-22)
+const MAGE = ["magic_damage", "cast_speed", "ability_damage", "max_hitpoints", "elemental_amplify", "critical_rate", "elemental_penetration", "smite", "echo", "fortify", "shatter"].map(h => `/talisman_modifiers/${h}`)
+const poolList = computed(() => pool.value.hrids.filter(h => info.value[h] && !target.value.some(q => q.hrid === h)))
+const poolMax = computed(() => Math.min(poolList.value.length, MAX.value - target.value.length))
+const poolNeed = computed(() => Math.max(0, Math.min(pool.value.need, poolMax.value)))
 
 function params() {
   if (!mods.value.length) return ElMessage.warning(t("游戏数据里没有符石（在右上角切到「测试服」）"))
-  if (!target.value.length) return ElMessage.warning(t("请填写目标词条"))
+  if (!target.value.length && !poolNeed.value) return ElMessage.warning(t("请填写目标词条"))
   return {
     start: start.value,
     target: target.value,
+    pool: poolNeed.value ? { hrids: poolList.value, need: poolNeed.value, min: pool.value.min } : null,
     prices: Object.fromEntries(items.value.map(it => [it.hrid, Number(priceOf(it)) || 0])),
     gradeWeights: weights.value.map(Number),
     runs: runs.value,
@@ -90,7 +97,7 @@ function params() {
 }
 const result = ref(null)
 const fmtCost = v => (Number.isFinite(v) ? money(v) : t("超出上限"))
-const isTarget = h => (result.value?.target || target.value).some(q => q.hrid === h)
+const isTarget = h => (result.value?.target || target.value).some(q => q.hrid === h) || !!result.value?.pool?.hrids.includes(h)
 const itemName = h => items.value.find(i => i.hrid === h)?.name || h
 // the example run with consecutive dropped rerolls of the same orb folded into one row
 const exampleRows = computed(() => {
@@ -114,7 +121,7 @@ const gradeOdds = computed(() => {
   <div class="page">
     <h2>{{ t("符石洗练") }}</h2>
     <el-alert v-if="!mods.length" type="info" :closable="false" style="margin-bottom: 12px" :title="t('游戏数据里没有符石（在右上角切到「测试服」）')" />
-    <p class="muted">{{ t("从现有符石洗到目标词条，比较各种洗法（用哪种宝珠凑类型、提品级，什么时候锁定，洗出的结果要不要）的期望花费，给出最便宜的做法和一次典型的洗练过程。") }}</p>
+    <p class="muted">{{ t("从现有符石洗到目标词条，比较各种洗法（用哪种灵珠凑类型、提品级，什么时候锁定，洗出的结果要不要）的期望花费，给出最便宜的做法和一次典型的洗练过程。") }}</p>
 
     <el-card>
       <template #header><b>{{ t("现在的符石") }}</b> <span class="muted">{{ t("留空 = 从新做一个符石开始") }}</span></template>
@@ -147,11 +154,32 @@ const gradeOdds = computed(() => {
         <span class="muted">{{ t("至少") }}</span>
         <el-input-number :model-value="target[j - 1]?.min || 1" :min="1" :max="6" size="small" style="width: 90px" :disabled="!target[j - 1]" @change="v => setTarget(j - 1, 'min', v)" />
       </div>
+      <div class="row" style="margin-top: 12px">
+        <b>{{ t("任意好词条") }}</b>
+        <span class="muted">{{ t("不挑具体哪条，洗出这些里的任意几条就行，通常便宜得多；可以和上面的指定词条一起用") }}</span>
+      </div>
+      <div class="row" style="margin-top: 6px">
+        <el-select v-model="pool.hrids" multiple filterable clearable size="small" style="width: 560px" :placeholder="t('选出你觉得有用的词条')">
+          <el-option-group v-for="g in groups" :key="g.key" :label="g.label">
+            <el-option v-for="x in g.list" :key="x.hrid" :label="x.name" :value="x.hrid" :disabled="target.some(q => q.hrid === x.hrid)" />
+          </el-option-group>
+        </el-select>
+        <el-button size="small" text @click="pool = { ...pool, hrids: MAGE.filter(h => info[h]) }">{{ t("填入法师常用") }}</el-button>
+      </div>
+      <div v-if="poolList.length" class="row" style="margin-top: 6px">
+        <template v-if="poolMax > 0">
+          <span class="muted">{{ t("要几条") }}</span>
+          <el-input-number :model-value="poolNeed" :min="1" :max="poolMax" size="small" style="width: 90px" @change="v => (pool.need = v)" />
+          <span class="muted">{{ t("品级至少") }}</span>
+          <el-input-number v-model="pool.min" :min="1" :max="6" size="small" style="width: 90px" />
+        </template>
+        <span v-else class="muted">{{ t("指定词条已经占满 {n} 条，这里不生效", { n: MAX }) }}</span>
+      </div>
     </el-card>
 
     <el-card>
       <template #header>
-        <div class="row"><b>{{ t("价格") }}</b><span class="muted">{{ t("正式服还没有这些物品的市场价，先按商店卖价占位，请按你的估价改") }}</span><span style="flex: 1" /><el-button size="small" text @click="resetPrices">{{ t("恢复默认") }}</el-button></div>
+        <div class="row"><b>{{ t("价格") }}</b><span class="muted">{{ t("没有市场价的先按合成配方和现在的市价估算（符文、首领掉落按商店卖价占位），可以改成你的估价") }}</span><span style="flex: 1" /><el-button size="small" text @click="resetPrices">{{ t("恢复默认") }}</el-button></div>
       </template>
       <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(440px, 1fr))">
         <div v-for="it in items" :key="it.hrid" class="row" style="flex-wrap: nowrap">
@@ -207,7 +235,7 @@ const gradeOdds = computed(() => {
         </el-table>
       </el-card>
       <el-card v-if="result.example">
-        <template #header><b>{{ t("一次典型的洗练过程") }}</b> <span class="muted">{{ t("花费 {c}，用了 {n} 次宝珠（接近中位数的一次）。绿色是目标词条。", { c: fmtCost(result.example.cost), n: result.example.steps }) }}</span></template>
+        <template #header><b>{{ t("一次典型的洗练过程") }}</b> <span class="muted">{{ t("花费 {c}，用了 {n} 次灵珠（接近中位数的一次）。绿色是目标词条。", { c: fmtCost(result.example.cost), n: result.example.steps }) }}</span></template>
         <div v-for="(x, i) in exampleRows" :key="i" class="row" style="margin-bottom: 4px; align-items: baseline">
           <span class="muted" style="width: 28px">{{ i + 1 }}</span>
           <span style="width: 230px">

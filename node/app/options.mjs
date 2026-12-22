@@ -2,6 +2,7 @@
 import { guildBuffName, zh } from "./i18n.mjs"
 import { getLang } from "./lang.mjs"
 import { COMBAT_SEALS } from "./game.mjs"
+import { craftPricer } from "./craft-price.mjs"
 import { ORBS as TALISMAN_ITEMS } from "./opt-talisman.mjs"
 
 const sealName = s => (getLang() === "en" ? s.replace(/^Scroll Of\s+/i, "") : s.replace(/卷轴$/, "")) // i18n-ok
@@ -11,6 +12,8 @@ export function options(m, book) {
   const maps = m.$e
   const n = h => zh(maps, h)
   const items = Object.values(maps.itemDetailMap)
+  const askOf = h => Math.max(0, Number(book?.table?.[h]?.ask) || 0)
+  const crafted = maps.talismanInfo ? craftPricer(maps, askOf) : null
   const equipment = {}
   for (const it of items) {
     const t = it.equipmentDetail?.type
@@ -62,9 +65,9 @@ export function options(m, book) {
       .filter(d => d.talismanTypeHrid === "/talisman_types/combat")
       .sort(bySort)
       .map(d => ({ hrid: d.hrid, name: n(d.hrid), group: String(d.groupHrid || "").split("/").pop(), isPercent: !!d.isPercent, gradeValues: d.gradeValues || [], weight: Number(d.weight) || 0 })),
-    // talisman orbs and cores: market price when there is one, else the shop sell price (a placeholder)
+    // talisman orbs and cores: market price when there is one, else what crafting one costs (`est`)
     talismanItems: Object.values(TALISMAN_ITEMS).filter(h => maps.itemDetailMap[h]).map(h => ({
-      hrid: h, name: n(h), ask: Math.max(0, Number(book?.table?.[h]?.ask) || 0), sell: maps.itemDetailMap[h].sellPrice || 0,
+      hrid: h, name: n(h), ask: askOf(h), est: Math.round(crafted?.(h) || 0), sell: maps.itemDetailMap[h].sellPrice || 0,
     })),
     talismanMaxModifiers: Number(maps.talismanInfo?.maxModifierCount) || 4,
     // belts: talisman slots and power (power + bonus × enhancementBonus[level])
