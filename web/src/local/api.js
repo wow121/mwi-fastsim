@@ -16,6 +16,8 @@ import { Jobs } from "./jobs.js"
 import { WasmPool } from "./pool.js"
 
 const BASE = import.meta.env.BASE_URL
+/** URL of a file in public/, with its content hash so a new release never gets the cached old file. */
+const publicUrl = f => `${BASE}${f}${__FILE_HASHES__[f] ? `?v=${__FILE_HASHES__[f]}` : ""}`
 const MARKET_URL = "https://www.milkywayidle.com/game_data/marketplace.json"
 const EMPTY_TEAM = { members: [], selected: [], settings: {}, syncedAt: 0 }
 
@@ -52,7 +54,7 @@ async function useGameData(envelope) {
     ctx.book = new PriceBook(game.$e, market?.marketData)
     return ctx
   }
-  const rust = await WasmPool.create(`${BASE}engine/mwi_engine.wasm`, gd)
+  const rust = await WasmPool.create(publicUrl("engine/mwi_engine.wasm"), gd)
   const st = { m: game, rust, gdHash: h, mode: "wasm" }
   st.book = new PriceBook(game.$e, market?.marketData)
   st.ev = new Evaluator(st)
@@ -62,7 +64,7 @@ async function useGameData(envelope) {
 }
 
 const fetchJson = async f => {
-  const r = await fetch(`${BASE}data/${f}`).catch(() => null)
+  const r = await fetch(publicUrl(`data/${f}`)).catch(() => null)
   return r?.ok ? r.json().catch(() => null) : null
 }
 
