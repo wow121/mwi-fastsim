@@ -7,7 +7,7 @@ import { PriceBook } from "@app/metrics.mjs"
 import { Evaluator } from "@app/evaluator.mjs"
 import { teamDTO } from "@app/model.mjs"
 import { options } from "@app/options.mjs"
-import { decodeGameData } from "@app/gamedata.mjs"
+import { decodeGameData, isOlderGameData, newerGameData } from "@app/gamedata.mjs"
 import { hash53 } from "@app/hash.mjs"
 import { setLang, t } from "@app/lang.mjs"
 import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, simulate, skillPools, teamFromGame, teamFromSite } from "@app/routes-core.mjs"
@@ -66,9 +66,16 @@ const fetchJson = async f => {
   return r?.ok ? r.json().catch(() => null) : null
 }
 
-/** The test-server data when switched on (belts / talismans preview), else synced from the game, else bundled. */
+let bundled = null
+/**
+ * The test-server data when switched on (belts / talismans preview), else the newer of the data synced from
+ * the game and the bundled data (a browser that synced before a game update must not stay on the old rules).
+ */
 async function chosenEnvelope() {
-  return ((await kvGet("testData", false)) && (await fetchJson("gamedata-test.json"))) || (await kvGet("envelope")) || (await fetchJson("gamedata.json"))
+  const test = (await kvGet("testData", false)) && (await fetchJson("gamedata-test.json"))
+  if (test) return test
+  bundled ||= await fetchJson("gamedata.json")
+  return newerGameData(await kvGet("envelope"), bundled)
 }
 
 function ensureEngine() {
@@ -88,10 +95,11 @@ async function applyEnvelope(env) {
   if (!env) return ensureEngine()
   if (!ctx && !market) market = await kvGet("market")
   if (!market) await refreshMarket()
-  await kvSet("envelope", env)
+  // an old capture (a teammate's or the sim site's stale copy) never replaces newer data
+  if (!isOlderGameData(env, await kvGet("envelope"))) await kvSet("envelope", env)
   // on the test-server data the live capture is only kept
   if (await kvGet("testData", false)) return ensureEngine()
-  return useGameData(env)
+  return useGameData(await chosenEnvelope())
 }
 
 const rosterIO = {

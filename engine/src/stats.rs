@@ -92,9 +92,12 @@ stats! {
     80, OVERKILL, "overkill";
     81, ECHO, "echo";
     82, FORTIFY, "fortify";
+    83, CONSISTENCY, "consistency";
+    // two-handed swords (Taurus Slasher)
+    84, FINISHER, "finisher";
 }
 
-pub const N_STATS: usize = 83;
+pub const N_STATS: usize = 85;
 
 pub fn stat_index(name: &str) -> Option<usize> {
     STAT_NAMES.iter().position(|n| *n == name)

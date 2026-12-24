@@ -33,7 +33,7 @@ for (let i = 0; i < n; i++) {
 }
 let same = 0
 // stats the old build may not know yet (unknown stat = error): dropped for it when they are 0
-const NEW_KEYS = (process.env.NEW_KEYS || "damageTaken,smite,shatter,overkill,echo,fortify").split(",")
+const NEW_KEYS = (process.env.NEW_KEYS || "damageTaken,smite,shatter,overkill,echo,fortify,consistency,finisher").split(",")
 function forOld(sc) {
   const c = JSON.parse(JSON.stringify(sc))
   for (const p of c.players) for (const k of NEW_KEYS) {

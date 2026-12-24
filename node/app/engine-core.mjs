@@ -19,7 +19,9 @@ export const PLAYER_KEYS = [
   "intelligenceExperience", "attackExperience", "defenseExperience", "meleeExperience",
   "rangedExperience", "magicExperience", "retaliation",
   // talismans (damageTaken: negative = less damage taken)
-  "damageTaken", "smite", "shatter", "overkill", "echo", "fortify",
+  "damageTaken", "smite", "shatter", "overkill", "echo", "fortify", "consistency",
+  // Taurus Slasher
+  "finisher",
 ]
 const SKILLS = ["stamina", "intelligence", "attack", "melee", "defense", "ranged", "magic"]
 

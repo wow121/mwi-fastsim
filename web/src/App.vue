@@ -247,7 +247,7 @@ if (lastSeen.value === null) {
         </ol>
         <p class="muted" style="margin-bottom: 0">{{ t("所有数据只保存在你自己的浏览器里。缺哪个队友，就在游戏里点开对方的资料，脚本会自动补上。") }}</p>
       </el-card>
-      <el-alert v-if="store.engine?.bundled && !bundledClosed" type="info" show-icon @close="closeBundled"
+      <el-alert v-if="store.engine?.bundled && !store.team?.members?.length && !bundledClosed" type="info" show-icon @close="closeBundled"
         :title="t('正在使用内置的游戏数据（{v}），装备获取成本等功能可以直接用。模拟和优化要用你自己的队伍：安装油猴脚本后打开一次游戏页面，会自动同步最新的游戏数据和队伍。', { v: store.engine.gameVersion })">
         <el-link type="primary" :href="SCRIPT_URL" target="_blank">{{ t("安装油猴脚本") }}</el-link>
       </el-alert>

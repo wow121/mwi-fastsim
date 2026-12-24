@@ -228,6 +228,8 @@ pub struct Sim<'a> {
     cast_damage: f64,
     /// Echo: damage / healing multiplier of the effects being processed (0.5 while echoing)
     echo_mult: f64,
+    /// the running auto-attack goes to the last living enemy (mayhem / pierce, rules 2)
+    last_target: bool,
     pub events_processed: u64,
 }
 
@@ -260,6 +262,17 @@ fn smite_mult(smite: f64, max_hp: f64) -> f64 {
     1.0 + smite * js::min(1.0, max_hp / SMITE_FULL_HP)
 }
 const ECHO_MULT: f64 = 0.5;
+// Weapon effects of the dragon-planet update (combat rules 2; the client's `getUniqueStatDescriptionValues`)
+/// Mayhem: auto-attacks against the last enemy deal this much more damage
+const MAYHEM_LAST_DAMAGE: f64 = 0.05;
+/// Pierce: auto-attacks against the last enemy gain this much armor penetration
+const PIERCE_LAST_PEN: f64 = 0.1;
+/// Parry: heals the ally with the lowest HP percentage
+const PARRY_HEAL: f64 = 100.0;
+/// Finisher works on enemies below this share of their HP
+const FINISHER_HP: f64 = 0.5;
+/// Dragonbreath rolls from this share of its maximum up (28 live hits on 2026-12-24: 0.53–0.97 of it)
+const BREATH_MIN: f64 = 0.5;
 
 struct AttackOut {
     damage_done: f64,
@@ -360,6 +373,7 @@ impl<'a> Sim<'a> {
             u_expose,
             cast_damage: 0.0,
             echo_mult: 1.0,
+            last_target: false,
             events_processed: 0,
         };
         let mut ids = Vec::new();
@@ -775,7 +789,7 @@ impl<'a> Sim<'a> {
         }
         let enemies = self.enemies.clone().ok_or("no enemies for encounter")?;
         for &e in enemies.iter() {
-            let rules2 = self.gd.rules_v2 && self.lab.is_none();
+            let rules2 = self.gd.rules_v2;
             let rng = &mut self.rng;
             self.units[e].reset(self.time, rng, rules2);
             let h = self.units[e].hid;
@@ -936,6 +950,23 @@ impl<'a> Sim<'a> {
         }
     }
 
+    fn parry_heal(&mut self, side: &[UnitId]) {
+        let pct = |x: &Unit| x.d.hp / x.d.max_hp;
+        let mut low: Option<UnitId> = None;
+        for &a in side {
+            if self.units[a].d.hp > 0.0 && low.map_or(true, |b| pct(&self.units[a]) < pct(&self.units[b])) {
+                low = Some(a);
+            }
+        }
+        if let Some(a) = low {
+            let gained = self.units[a].add_hp(PARRY_HEAL);
+            if gained > 0.0 {
+                let h = self.units[a].hid;
+                self.res.add_hp_gained(h, self.s_parry, gained);
+            }
+        }
+    }
+
     fn pick_by_threat(&mut self, list: &[UnitId]) -> Result<UnitId, SimErr> {
         let mut p = 0.0;
         let mut ranges: SmallVec<[(UnitId, f64, f64); 8]> = SmallVec::new();
@@ -1013,7 +1044,14 @@ impl<'a> Sim<'a> {
                 l = c;
                 c = pu;
             }
-            let r = self.process_attack(c, l, None)?;
+            // rules 2: a parry heals the ally of the parrying unit with the lowest HP percentage
+            if u.is_some() && self.gd.rules_v2 {
+                self.parry_heal(&t);
+            }
+            self.last_target = u.is_none() && l == i[i.len() - 1];
+            let r = self.process_attack(c, l, None);
+            self.last_target = false;
+            let r = r?;
             let g = self.units[c].s[MAYHEM] > self.rng.next();
             if r.did_hit && self.units[c].s[CURSE] > 0.0 {
                 let amt = self.units[c].s[CURSE];
@@ -1083,6 +1121,7 @@ impl<'a> Sim<'a> {
     ) -> Result<AttackOut, SimErr> {
         let _prof = crate::prof::start("process_attack");
         let echo_mult = self.echo_mult;
+        let last_target = self.last_target && self.gd.rules_v2;
         let now = self.time;
         let rules2 = self.gd.rules_v2;
         let (e, t) = two(&mut self.units, src, tgt);
@@ -1167,10 +1206,16 @@ impl<'a> Sim<'a> {
             .unwrap_or(0.0);
         let mut lo = c * (1.0 + n_flat + j);
         let mut hi = c * (j_ratio * s + n_flat + j);
+        if style == Style::Dragonbreath {
+            lo = js::max(lo, hi * BREATH_MIN);
+        }
         let crit = rng.next() < k;
         if crit {
             hi = hi * (1.0 + pe);
             lo = hi;
+        } else if eff.is_none() && e.s[CONSISTENCY] > 0.0 {
+            // Consistency (talisman): auto-attacks roll at least this share of their maximum
+            lo = js::max(lo, hi * e.s[CONSISTENCY]);
         }
         let mut q = random_int(rng, lo, hi);
         q *= 1.0 + if e.task_damage_enabled { e.s[TASK_DAMAGE] } else { 0.0 };
@@ -1189,6 +1234,12 @@ impl<'a> Sim<'a> {
             q *= echo_mult;
         } else {
             q += q * e.s[AUTO_ATTACK_DAMAGE];
+            if last_target && e.s[MAYHEM] > 0.0 {
+                q *= 1.0 + MAYHEM_LAST_DAMAGE;
+            }
+        }
+        if e.s[FINISHER] > 0.0 && t.d.hp < t.d.max_hp * FINISHER_HP {
+            q *= 1.0 + e.s[FINISHER];
         }
         let mut dmg = 0.0;
         let mut thorn = 0.0;
@@ -1197,6 +1248,8 @@ impl<'a> Sim<'a> {
             hit = true;
             // Shatter (talisman): critical hits gain armor / resistance penetration
             let pen = if crit && e.s[SHATTER] > 0.0 { pen + e.s[SHATTER] } else { pen };
+            // Pierce adds armor penetration, so only physical damage gains from it
+            let pen = if last_target && e.s[PIERCE] > 0.0 && dtype == DType::Physical { pen + PIERCE_LAST_PEN } else { pen };
             let mut tt = g;
             if pen > 0.0 && g > 0.0 {
                 tt = g / (1.0 + pen);
@@ -1578,9 +1631,10 @@ impl<'a> Sim<'a> {
             if !o {
                 let u = &self.units[e];
                 let def = &u.abilities[slot].as_ref().unwrap().def;
-                let mut l = def.cast;
-                if !def.is_charged {
-                    l /= 1.0 + u.s[CAST_SPEED];
+                let l = def.cast / (1.0 + u.s[CAST_SPEED]);
+                // a charged ability is on cooldown from the start of the charge, interrupted or not (live fights)
+                if def.is_charged {
+                    self.units[e].abilities[slot].as_mut().unwrap().last_used = self.time;
                 }
                 self.q.add(self.time + l, Ev::CastEnd { source: e, slot });
                 n = true;
@@ -2200,7 +2254,9 @@ impl<'a> Sim<'a> {
                 *u.mana_costs.entry(def.hid).or_insert(0.0) += def.mana_cost;
             }
             u.d.mp -= def.mana_cost;
-            u.abilities[slot].as_mut().unwrap().last_used = self.time;
+            if !def.is_charged {
+                u.abilities[slot].as_mut().unwrap().last_used = self.time;
+            }
         }
         let mut list: SmallVec<[Rc<AbilityDef>; 3]> = SmallVec::new();
         list.push(def.clone());
@@ -2367,6 +2423,11 @@ impl<'a> Sim<'a> {
             }
             if let Some(p) = par {
                 let g = e;
+                if self.gd.rules_v2 {
+                    if let Some(side) = self.allies(p) {
+                        self.parry_heal(&side);
+                    }
+                }
                 let h = self.process_attack(p, g, None)?;
                 let (ph, gh) = (self.units[p].hid, self.units[g].hid);
                 let pn = self.s_parry;

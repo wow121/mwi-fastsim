@@ -565,7 +565,7 @@ pub struct AbilityDef {
     pub is_special: bool,
     /// auras, frenzy, invincible, promote, revive: a monster's first cast comes earlier (combat rules 2)
     pub early_first_use: bool,
-    /// `isCharged` (dragonbreath): the cast is a charge of fixed length (no cast speed); the target's
+    /// `isCharged` (dragonbreath): the cast is a charge (cast speed shortens it, the cooldown starts with it); the target's
     /// `charging_status` trigger condition sees it
     pub is_charged: bool,
     pub effects: Vec<Effect>,

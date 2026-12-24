@@ -18,7 +18,7 @@ import { Evaluator } from "./app/evaluator.mjs"
 import { Jobs } from "./app/jobs.mjs"
 import { teamDTO } from "./app/model.mjs"
 import { options } from "./app/options.mjs"
-import { decodeGameData } from "./app/gamedata.mjs"
+import { decodeGameData, isOlderGameData, newerGameData } from "./app/gamedata.mjs"
 import { setLang, t } from "./app/lang.mjs"
 import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, selectedMembers, simulate, skillPools, teamFromGame, teamFromSite } from "./app/routes-core.mjs"
 
@@ -93,7 +93,6 @@ async function useGameData(envelope) {
 async function ensureEngine() {
   if (ctx) return ctx
   if (!loading) {
-    // synced from the game, else the game data shipped with the web app
     const env = chosenEnvelope()
     if (!env) throw new Error(NO_DATA)
     loading = useGameData(env).finally(() => { loading = null })
@@ -101,9 +100,9 @@ async function ensureEngine() {
   return loading
 }
 
-/** The game data to run on: the test-server data when switched on, else synced from the game, else bundled. */
+/** The game data to run on: the test-server data when switched on, else the newer of synced from the game and bundled. */
 function chosenEnvelope() {
-  return (useTest && readJson(TEST_DATA, null)) || readJson(path.join(DATA, "envelope.json"), null) || readJson(BUNDLED, null)
+  return (useTest && readJson(TEST_DATA, null)) || newerGameData(readJson(path.join(DATA, "envelope.json"), null), readJson(BUNDLED, null))
 }
 
 /** New game data from the game page / the sim site: keep it and use it (kept only while on test data). */
@@ -113,13 +112,16 @@ async function applyEnvelope(envelope) {
   // the sim site sends its game data with every simulation: only switch when it is a new capture
   const key = `${envelope.gameVersion}|${envelope.versionTimestamp}|${envelope.capturedAt}`
   if (ctx && key === lastEnvelopeKey) return ctx
+  const file = path.join(DATA, "envelope.json")
+  // an old capture (e.g. the sim site's stale copy) never replaces newer data
+  const keep = !isOlderGameData(envelope, readJson(file, null))
   if (useTest) {
-    writeJson(path.join(DATA, "envelope.json"), envelope)
+    if (keep) writeJson(file, envelope)
     lastEnvelopeKey = key
     return ensureEngine()
   }
-  const st = await useGameData(envelope)
-  writeJson(path.join(DATA, "envelope.json"), envelope)
+  const st = await useGameData(newerGameData(keep ? envelope : readJson(file, null), readJson(BUNDLED, null)))
+  if (keep) writeJson(file, envelope)
   lastEnvelopeKey = key
   return st
 }

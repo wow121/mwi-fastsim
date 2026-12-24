@@ -93,9 +93,10 @@ export function tierScaling(maps) {
 /**
  * Combat rules of the game data: 2 from the dragon-planet update (test server 2026-12-06, recognised by its
  * dragonbreath damage type), else 1. Rules 2 in the engine: monsters' first casts at 30–70 % of the cooldown
- * (auras, frenzy, invincible, promote, revive 10–40 %; not in the labyrinth), smite scaled by the target's max
+ * (auras, frenzy, invincible, promote, revive 10–40 %; the labyrinth too), smite scaled by the target's max
  * HP (full at 10,000) on any target and on thorns / retaliation, thorns / retaliation crit with the owner's
- * amplify and shatter, fortify on every attack with 3 stacks, provoke's expose. Shield bash's new damage and
+ * amplify and shatter, fortify on every attack with 3 stacks, provoke's expose, mayhem / pierce bonuses on
+ * the last enemy, 100 HP healed on a parry. Shield bash's new damage and
  * buff follow its game data.
  */
 export function combatRules(maps) {

@@ -34,3 +34,18 @@ export function decodeGameData(raw) {
     maps,
   }
 }
+
+const versionParts = e => (String(e?.gameVersion || "").match(/\d+/g) || []).slice(0, 3).map(Number)
+
+/** Whether envelope `a` is of an older game release than `b`: by game version, then by its timestamp. */
+export function isOlderGameData(a, b) {
+  const [x, y] = [versionParts(a), versionParts(b)]
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0)
+  return String(a?.versionTimestamp || "") < String(b?.versionTimestamp || "")
+}
+
+/** The game data synced from the game, unless the data shipped with the app is of a newer release. */
+export function newerGameData(synced, bundled) {
+  if (!synced || !bundled) return synced || bundled || null
+  return isOlderGameData(synced, bundled) ? bundled : synced
+}

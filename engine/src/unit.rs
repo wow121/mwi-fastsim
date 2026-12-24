@@ -774,7 +774,7 @@ impl Unit {
         t
     }
 
-    /// `rules2`: combat rules 2 (dragon-planet update, test server 2026-12) outside the labyrinth: a monster's
+    /// `rules2`: combat rules 2 (dragon-planet update, 2026-12-23; the labyrinth too): a monster's
     /// first cast of each ability comes at 30–70 % of its cooldown (auras, frenzy, invincible, promote,
     /// revive 10–40 %) instead of 50–100 %.
     pub fn reset_cooldowns(&mut self, e: f64, rng: &mut js::Rng, rules2: bool) {
