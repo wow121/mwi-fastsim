@@ -1,4 +1,4 @@
-import { reactive } from "vue"
+import { reactive, ref, watch } from "vue"
 import { applyLang, lang, t, tk } from "./i18n.js"
 
 // Two ways to run: the local server (node server.mjs + native engine) answers /api/*, or, when the
@@ -159,6 +159,26 @@ export function rememberExtra(e) {
   try {
     localStorage.setItem("fastsim-extra", JSON.stringify(e))
   } catch {}
+}
+
+/**
+ * Zones / dungeons / tiers ticked on a ranking page, remembered under `key`.
+ * "Every zone" is stored as null, so zones added by a game update are ticked too.
+ */
+export function rememberedZones(key) {
+  const r = remembered(key) || {}
+  const all = (store.options?.zones || []).map(z => z.hrid)
+  const known = (list, opts) => list.filter(h => opts.includes(h))
+  const zones = ref(Array.isArray(r.zones) ? known(r.zones, all) : all)
+  const dungeons = ref(Array.isArray(r.dungeons) ? known(r.dungeons, (store.options?.dungeons || []).map(z => z.hrid)) : [])
+  const tiers = ref(Array.isArray(r.tiers) ? r.tiers : [0, 1, 2])
+  watch([zones, dungeons, tiers], () => {
+    try {
+      const every = all.every(h => zones.value.includes(h))
+      localStorage.setItem(key, JSON.stringify({ zones: every ? null : zones.value, dungeons: dungeons.value, tiers: tiers.value }))
+    } catch {}
+  }, { deep: true })
+  return { zones, dungeons, tiers }
 }
 
 /** Last chosen target, else the synced site settings, else the first group zone. */

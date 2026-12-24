@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue"
 import { ElMessage, ElMessageBox } from "element-plus"
-import { abilityName, call, ci, clone, randomSeedBase, defaultExtra, defaultTarget, int, itemName, money, pct, store, triggerText } from "../api.js"
+import { abilityName, call, ci, clone, randomSeedBase, rememberedZones, defaultExtra, defaultTarget, int, itemName, money, pct, store, triggerText } from "../api.js"
 import JobRunner from "../components/JobRunner.vue"
 import TargetPicker from "../components/TargetPicker.vue"
 import ExtraBuffs from "../components/ExtraBuffs.vue"
@@ -118,9 +118,7 @@ const secs = s => (s >= 3600 ? t("{n} 小时", { n: (s / 3600).toFixed(2) }) : s
 
 // ---- zones
 const o = computed(() => store.options)
-const zones = ref(o.value.zones.map(z => z.hrid))
-const dungeons = ref([])
-const tiers = ref([0, 1, 2])
+const { zones, dungeons, tiers } = rememberedZones("fastsim-ironcow-zones")
 const hours = ref(24)
 const seeds = ref(8)
 const reseed = ref(false)

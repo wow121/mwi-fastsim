@@ -1,16 +1,14 @@
 <script setup>
 import { computed, ref } from "vue"
 import { ElMessage } from "element-plus"
-import { ci, defaultExtra, int, itemName, money, perDay, pct, qty, randomSeedBase, selectedMembers, store } from "../api.js"
+import { ci, defaultExtra, int, itemName, money, perDay, pct, qty, randomSeedBase, rememberedZones, selectedMembers, store } from "../api.js"
 import { copyText, fileStamp, saveImage, stamp } from "../export.js"
 import JobRunner from "../components/JobRunner.vue"
 import ExtraBuffs from "../components/ExtraBuffs.vue"
 import { joinList, t } from "../i18n.js"
 
 const o = computed(() => store.options)
-const zones = ref(o.value.zones.map(z => z.hrid))
-const dungeons = ref([])
-const tiers = ref([0, 1, 2])
+const { zones, dungeons, tiers } = rememberedZones("fastsim-zones")
 const hours = ref(24)
 const seeds = ref(8)
 const reseed = ref(false)
