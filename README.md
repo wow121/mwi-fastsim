@@ -126,8 +126,8 @@ userscript/        油猴脚本（mwi-fastsim-ironcow.user.js 是旧铁牛导入
 本地服务把它保存在 `node/data/envelope.json`，浏览器版保存在 IndexedDB。
 还没同步过时，使用网站内置的一份游戏数据（`web/public/data/gamedata.json`），所以不装脚本也能用装备获取成本等功能；同步后自动换成游戏里的最新数据。
 
-测试服有正式服还没有的内容时（例如腰带和符石），`web/public/data/gamedata-test.json` 是测试服的游戏数据（由 mwi-gamedata 生成），
-左侧栏打开「测试服数据」就改用它。正式服同步来的数据照常保存，关掉开关就换回去。
+测试服有正式服还没有的内容时，`web/public/data/gamedata-test.json` 是测试服的游戏数据（由 mwi-gamedata 生成），
+页面右上角切到「测试服」就改用它。正式服同步来的数据照常保存，切回「正式服」就换回去。
 
 ## 测试
 
