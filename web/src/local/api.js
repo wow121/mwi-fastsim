@@ -10,7 +10,7 @@ import { options } from "@app/options.mjs"
 import { decodeGameData, isOlderGameData, newerGameData } from "@app/gamedata.mjs"
 import { hash53 } from "@app/hash.mjs"
 import { setLang, t } from "@app/lang.mjs"
-import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, simulate, skillPools, teamFromGame, teamFromSite } from "@app/routes-core.mjs"
+import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, pasteCharacter, receiveImport, rosterRoutes, simulate, skillPools, teamFromGame, teamFromSite } from "@app/routes-core.mjs"
 import { kvGet, kvSet } from "./kv.js"
 import { Jobs } from "./jobs.js"
 import { WasmPool } from "./pool.js"
@@ -170,6 +170,7 @@ export async function localApi(method, p, body = {}) {
     await refreshMarket()
     return { timestamp: market?.timestamp }
   }
+  if (p === "/api/character" && method === "POST") return pasteCharacter(st.m, body, rosterIO)
   if (p === "/api/dto" && method === "POST") return teamDTO(st.m, body.members)
   if (p === "/api/skill-pools" && method === "POST") return skillPools(st.m, body)
   if (p === "/api/simulate" && method === "POST") return simulate(st, body)

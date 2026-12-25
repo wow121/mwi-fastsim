@@ -624,6 +624,55 @@ export function importMember(m, payload, base) {
 }
 
 /**
+ * One pasted character. Ours: { format: "mwi-fastsim-character", name, payload } from the button our userscript
+ * adds to the game's profile window (payload = the shared profile, read like a teammate's).
+ * Or the older combat simulators' export format (also what MWITools copies):
+ * { player: { attackLevel, …, equipment: [{ itemLocationHrid, itemHrid, enhancementLevel }] }, food, drinks,
+ *   abilities: [{ abilityHrid, level }], triggerMap, houseRooms, achievements }.
+ * which has no name and no guild buffs. Returns { player, dropped }: `dropped` = hrids this game data doesn't know.
+ */
+export function importExported(m, text) {
+  const maps = m.$e
+  let e = text
+  if (typeof e === "string") {
+    try {
+      e = JSON.parse(e)
+    } catch {
+      throw new Error(t("内容不是完整的 JSON，请重新复制全部内容"))
+    }
+  }
+  if (e?.format === "mwi-fastsim-character") {
+    const { talismansFromGame, ...player } = importMember(m, e.payload, emptyPlayer(1, maps))
+    return { player, dropped: [] }
+  }
+  if (!e?.player || typeof e.player !== "object" || !Array.isArray(e.player.equipment)) throw new Error(t("无法识别的角色数据格式"))
+  const base = emptyPlayer(1, maps)
+  const dropped = []
+  const known = (map, h) => {
+    if (h && !has(map, h)) dropped.push(h)
+    return !!h && has(map, h)
+  }
+  const p = { levels: {}, equipment: {}, food: [], drinks: [], triggerMap: {}, achievements: {} }
+  for (const k of LEVEL_KEYS) p.levels[k] = num(e.player[`${k}Level`] ?? (k === "melee" ? e.player.powerLevel : undefined), 1)
+  for (const it of e.player.equipment) {
+    const s = slotOf(maps, it?.itemLocationHrid)
+    const h = String(it?.itemHrid || "")
+    if (s && known(maps.itemDetailMap, h)) p.equipment[s] = { itemHrid: h, enhancementLevel: nonNeg(it.enhancementLevel) }
+  }
+  for (const k of ["food", "drinks"]) p[k] = list(e[k]?.[COMBAT]).slice(0, 3).map(x => String(x?.itemHrid || "")).map(h => (known(maps.itemDetailMap, h) ? h : ""))
+  p.abilities = equippedAbilities(maps, list(e.abilities).filter(a => known(maps.abilityDetailMap, alias(a?.abilityHrid))))
+  for (const [k, v] of Object.entries(e.triggerMap && typeof e.triggerMap === "object" ? e.triggerMap : {})) {
+    const h = alias(k)
+    // null = no triggers of its own: the game's default
+    if (Array.isArray(v) && (has(maps.itemDetailMap, h) || has(maps.abilityDetailMap, h))) p.triggerMap[h] = v
+  }
+  const rooms = houseRooms(e, base)
+  if (rooms) p.houseRooms = Object.fromEntries(Object.entries(rooms).filter(([h]) => has(maps.houseRoomDetailMap, h)))
+  for (const [h, v] of Object.entries(achievements(e) || {})) if (v) p.achievements[h] = true
+  return { player: normalizePlayer(m, p, base), dropped: [...new Set(dropped)] }
+}
+
+/**
  * The team envelope (members[] from the game page) -> player configs, like the site's
  * "从插件导入": members in party order, ids 1..5, all selected.
  */

@@ -2,7 +2,7 @@
 // (web/src/local/api.js). `st` is the engine context: { m, book, ev }.
 import { profit } from "./metrics.mjs"
 import { seedList, SPREAD_KEYS, spread } from "./evaluator.mjs"
-import { importTeam } from "./import.mjs"
+import { importExported, importTeam } from "./import.mjs"
 import { memberPool, presets } from "./skill-pools.mjs"
 import { zh } from "./i18n.mjs"
 import { SEP, t, tk } from "./lang.mjs"
@@ -174,7 +174,7 @@ export function jobRoutes(jobs, st, method, p, body) {
 // roster (its last ROSTER_KEEP configs), and the imported party waits as `pending` until the user
 // chooses to use it. Only an empty (or sample) team takes an import right away.
 // Roster shape: { chars: { [lower-case name]: { name, updatedAt, configs: [{ at, source, config }] } }, pending }
-// source: "game" | "site" | "edit" (saved on the Team page / applied optimizer result) | "team" (seeded from the old team)
+// source: "game" | "site" | "paste" (one character's exported JSON) | "edit" (saved on the Team page / applied optimizer result) | "team" (seeded from the old team)
 export const ROSTER_KEEP = 5
 
 const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
@@ -276,6 +276,25 @@ export async function rosterRoutes(method, p, body, io) {
     return { ok: true }
   }
   return undefined
+}
+
+/**
+ * POST /api/character { name, text }: one character pasted as exported JSON. Kept in the roster under `name`;
+ * it is the team right away only when there is none yet.
+ */
+export async function pasteCharacter(m, body, io) {
+  const { player, dropped: unknown } = importExported(m, body.text)
+  const dropped = unknown.map(h => zh(m.$e, h))
+  const name = String(body.name || "").trim()
+  if (!name) throw new Error(t("请输入角色名"))
+  const at = Date.now()
+  Object.assign(player, { name, selected: true })
+  const team = await io.loadTeam()
+  const roster = recordRoster(rosterOf(await io.loadRoster(), team), [player], "paste", at)
+  const applied = !team?.members?.length || !!team.sample
+  if (applied) await io.saveTeam({ members: [player], selected: [player.id], settings: team?.sample ? {} : team?.settings || {}, syncedAt: at, source: "paste" })
+  await io.saveRoster(roster)
+  return { ok: true, name, at, dropped, applied }
 }
 
 /** An id not used by any of `list` (based on `id`). */

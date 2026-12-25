@@ -5,7 +5,7 @@ import { clone, saveTeam, store } from "./api.js"
 import { dateTime, t, tk } from "./i18n.js"
 
 export const MAX_PARTY = 5
-export const SOURCE = { game: tk("游戏"), site: tk("模拟网站"), edit: tk("手动修改"), team: tk("原有队伍") }
+export const SOURCE = { game: tk("游戏"), site: tk("模拟网站"), paste: tk("粘贴"), edit: tk("手动修改"), team: tk("原有队伍") }
 
 const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
 /** A member config without what only places it in a team (id, selected), for comparing. */

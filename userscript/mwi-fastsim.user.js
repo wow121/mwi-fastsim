@@ -2,7 +2,7 @@
 // @name         MWI 战斗工具
 // @name:en      MWI Combat Tools
 // @namespace    mwi-fastsim
-// @version      0.5.2
+// @version      0.5.3
 // @description  游戏页面：读取当前角色和队友数据发给本地工具 / 网页版（铁牛角色自动进铁牛队伍）；战斗模拟网站：模拟转发到本地 Rust 引擎加速
 // @description:en Game page: reads your character and teammates for the local tool / web version (wow121.github.io/mwi-fastsim); ironcow characters go to the ironcow team; combat sim site: runs simulations on the local Rust engine
 // 网页版：https://wow121.github.io/mwi-fastsim/ ；部署在自己的域名上、或在本机静态运行（如 http://localhost:5173）时，照下面的写法加一行 @match。
@@ -115,6 +115,7 @@
     let partyNames = []
     let done = false
     let lastLab = ""
+    let lastProfile = null // the profile opened last
 
     function profileName(p) {
       const s = p && p.profile ? p.profile : p || {}
@@ -381,6 +382,67 @@
       else document.addEventListener("DOMContentLoaded", add, { once: true })
     }
 
+    // --- export button in the profile window ------------------------------------------------
+    // Copies the open profile as { format: "mwi-fastsim-character", name, payload } for "粘贴导入" in the tool.
+    function exportCharacter() {
+      const payload = compactProfile(lastProfile, false)
+      const name = profileName(lastProfile)
+      // our own character: what the profile leaves out comes from the login data
+      if (lastRaw && name && name.toLowerCase() === profileName(lastRaw).toLowerCase()) {
+        const own = compactProfile(lastRaw, true)
+        const combat = "/action_types/combat"
+        if (!payload.foodItemHrids) payload.foodItemHrids = itemHrids(own.actionTypeFoodSlotsMap?.[combat])
+        if (!payload.drinkItemHrids) payload.drinkItemHrids = itemHrids(own.actionTypeDrinkSlotsMap?.[combat])
+        for (const k of ["consumableCombatTriggersMap", "abilityCombatTriggersMap"]) payload[k] = { ...(own[k] || {}), ...(payload[k] || {}) }
+        for (const k of ["characterAbilities", "characterHouseRoomMap", "characterAchievements", "characterGuildBuffMap", "guildBuildingLevelMap", "characterTalismans"]) if (payload[k] == null && own[k] != null) payload[k] = own[k]
+      }
+      return { name, hidden: !Object.keys(payload.wearableItemMap || {}).length, text: JSON.stringify({ format: "mwi-fastsim-character", version: 1, name, exportedAt: Date.now(), payload: { profile: payload } }) }
+    }
+    async function copy(text) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch {
+        const ta = Object.assign(document.createElement("textarea"), { value: text })
+        ta.style.cssText = "position:fixed;left:-9999px"
+        document.body.appendChild(ta)
+        ta.select()
+        const ok = document.execCommand("copy")
+        ta.remove()
+        return ok
+      }
+    }
+    let watching = false
+    // the overview tab is built anew each time it is shown: look for one without our button
+    function watchProfileWindow() {
+      if (watching) return
+      watching = true
+      setInterval(() => {
+        const panel = document.querySelector('[class*="SharableProfile_overviewTab"]')
+        if (!panel || panel.querySelector(".fastsim-export")) return
+        const label = L("导出到战斗工具", "Export to Combat Tools")  // i18n-ok
+        const b = document.createElement("button")
+        b.className = "fastsim-export"
+        b.textContent = label
+        b.title = L("复制这个角色的数据，在 MWI 战斗工具右侧栏点「粘贴导入」", "Copies this character's data; use “Paste import” in the right sidebar of MWI Combat Tools")  // i18n-ok
+        b.style.cssText = "height:30px;margin:4px;padding:0 10px;border:0;border-radius:5px;background:#1f6feb;color:#fff;cursor:pointer"
+        b.onclick = async () => {
+          try {
+            const { name, hidden, text } = exportCharacter()
+            if (!(await copy(text))) b.textContent = L("复制失败", "Copy failed")  // i18n-ok
+            else if (hidden) b.textContent = L(`已复制 ${name}（对方隐藏了装备）`, `Copied ${name} (equipment is hidden)`)  // i18n-ok
+            else b.textContent = L(`已复制 ${name}`, `Copied ${name}`)  // i18n-ok
+          } catch (e) {
+            console.error("[fastsim] export", e)
+            b.textContent = L("导出失败", "Export failed")  // i18n-ok
+          }
+          setTimeout(() => (b.textContent = label), 3000)
+        }
+        panel.style.height = "auto"
+        panel.appendChild(b)
+      }, 400)
+    }
+
     // --- WebSocket capture (bridge) -------------------------------------------------------
     function onMessage(event) {
       if (typeof event.data !== "string") return
@@ -409,6 +471,8 @@
           // guild fields sent next to the profile rather than inside it
           for (const k of Object.keys(o)) if (/guild/i.test(k) && !(k in p)) p = { ...p, [k]: o[k] }
           rememberProfile(p)
+          lastProfile = p
+          watchProfileWindow()
           if (lastRaw) scheduleSend()
         } catch (e) {
           console.error("[fastsim] profile_shared", e)

@@ -8,6 +8,7 @@ import { ElMessage, ElMessageBox } from "element-plus"
 import { call, clone, itemName, loadRoster, loadState, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
 import { addToParty, charView, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, openMember as openMemberView, openSaved, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
+import PasteImport from "./PasteImport.vue"
 
 const DND = "application/x-fastsim-roster"
 
@@ -79,6 +80,14 @@ async function dismissPending() {
 
 async function add(c, x = null, before = null) {
   await addToParty(c.name, x, before, c.configs[0]?.config).catch(() => {})
+}
+
+// ---- one character from pasted JSON (PasteImport.vue)
+const pasteOpen = ref(false)
+async function pasted(r) {
+  await loadRoster()
+  ElMessage.success(r.applied ? t("已导入 {name}，并加入出战队伍", { name: r.name }) : t("已导入 {name}，在角色列表里点 + 加入出战队伍", { name: r.name }))
+  if (!r.applied) openSaved(nameKey(r.name), r.at)
 }
 async function deleteChar(c) {
   await ElMessageBox.confirm(t("从角色列表删除 {name} 的全部历史配置？（不影响当前队伍）", { name: c.name }), t("删除"), { type: "warning" })
@@ -186,6 +195,7 @@ async function dropList(e) {
 
     <div class="roster-title" style="margin-top: 14px">
       <b>{{ t("角色") }}</b><span class="muted">{{ t("每人保留最近 {n} 份配置", { n: 5 }) }}</span>
+      <el-button size="small" text type="primary" style="margin-left: auto" @click="pasteOpen = true">{{ t("粘贴导入") }}</el-button>
     </div>
     <el-input v-model="filter" size="small" clearable :placeholder="t('搜索角色')" style="margin-bottom: 6px" />
     <div class="roster-list" :class="{ over: over === 'list' }" @dragover.prevent="over = 'list'" @dragleave="over = null" @drop.prevent="dropList">
@@ -238,6 +248,8 @@ async function dropList(e) {
       </div>
       <div v-if="!store.loadouts.length" class="muted roster-empty">{{ t("暂无方案") }}</div>
     </div>
+
+    <PasteImport v-model:open="pasteOpen" @imported="pasted" />
   </div>
 </template>
 

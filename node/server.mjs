@@ -20,7 +20,7 @@ import { teamDTO } from "./app/model.mjs"
 import { options } from "./app/options.mjs"
 import { decodeGameData, isOlderGameData, newerGameData } from "./app/gamedata.mjs"
 import { setLang, t } from "./app/lang.mjs"
-import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, receiveImport, rosterRoutes, selectedMembers, simulate, skillPools, teamFromGame, teamFromSite } from "./app/routes-core.mjs"
+import { EMPTY_IRONCOW_TEAM, gearCost, ironcowRoutes, jobRoutes, pasteCharacter, receiveImport, rosterRoutes, selectedMembers, simulate, skillPools, teamFromGame, teamFromSite } from "./app/routes-core.mjs"
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1]]] : acc), []))
 const PORT = Number(args.port || 8765)
@@ -267,6 +267,7 @@ async function api(req, url, body) {
     await refreshMarket()
     return { timestamp: market?.timestamp }
   }
+  if (p === "/api/character" && req.method === "POST") return pasteCharacter(st.m, body, rosterIO)
   if (p === "/api/dto" && req.method === "POST") return teamDTO(st.m, body.members)
   if (p === "/api/skill-pools" && req.method === "POST") return skillPools(st.m, body)
   if (p === "/api/simulate" && req.method === "POST") return simulate(st, body)

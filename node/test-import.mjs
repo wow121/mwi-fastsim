@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { compilePayload, exportGameData } from "./app/engine-core.mjs"
 import { Game } from "./app/game.mjs"
-import { importTeam } from "./app/import.mjs"
+import { importExported, importTeam } from "./app/import.mjs"
 import { buildPayload, teamDTO } from "./app/model.mjs"
 import { RustEngine } from "./rust-client.mjs"
 
@@ -101,6 +101,33 @@ for (const seed of [1, 2, 3]) {
   const norm = r => JSON.stringify(sort({ ...JSON.parse(JSON.stringify(r)), wipeEvents: [], timeSeriesData: null }))
   if (norm(a) === norm(b)) same++
 }
+// the same characters through the single-character export format (no name, no guild buffs, only equipped ability levels)
+let badExport = 0
+let ownOk = 0
+for (const c of cfgs) {
+  const slots = list => ({ "/action_types/combat": list.map(h => ({ itemHrid: h })) })
+  const text = JSON.stringify({
+    player: { ...Object.fromEntries(SKILLS.map(s => [`${s}Level`, c.levels[s]])),
+      equipment: [...Object.entries(c.equipment).filter(([, e]) => e.itemHrid).map(([s, e]) => ({ itemLocationHrid: loc(s, e.itemHrid), ...e })), { itemLocationHrid: "/item_locations/milking_tool", itemHrid: "/items/holy_brush", enhancementLevel: 5 }] },
+    food: slots(c.food), drinks: slots(c.drinks), abilities: c.abilities, triggerMap: c.triggerMap, houseRooms: c.houseRooms, achievements: c.achievements || {},
+  })
+  const { player, dropped } = importExported(m, text)
+  const { abilityLevelMap: _a, ...a } = pick(player)
+  const { abilityLevelMap: _b, ...b } = pick(c)
+  if (dropped.length || JSON.stringify(sort(a)) !== JSON.stringify(sort(b))) {
+    badExport++
+    for (const k of Object.keys(a)) if (JSON.stringify(sort(a[k])) !== JSON.stringify(sort(b[k]))) out(`  export ${c.name}.${k}: imported=${JSON.stringify(a[k]).slice(0, 300)} expected=${JSON.stringify(b[k]).slice(0, 300)}`)
+  }
+}
+// and through our own export (the game's profile window button)
+for (const cfg of cfgs) {
+  const c = { ...cfg, guildBuffs: Object.fromEntries(Object.values(m.$e.guildBuffDetailMap || {}).filter(g => g.isCombat).map((g, i) => [g.hrid, i % 3])) }
+  const { player } = importExported(m, JSON.stringify({ format: "mwi-fastsim-character", version: 1, name: c.name, payload: { profile: shared(c) } }))
+  if (player.name !== c.name || JSON.stringify(sort(pick(player))) !== JSON.stringify(sort(pick(c))) || JSON.stringify(sort(player.guildBuffs)) !== JSON.stringify(sort(c.guildBuffs))) out(`  own export ${c.name}: differs`)
+  else ownOk++
+}
+out(`own export format: ${ownOk}/${cfgs.length} identical`)
+out(`single-character export format: ${cfgs.length - badExport}/${cfgs.length} identical`)
 out(`imported ${players.length} (${players.map(p => p.source).join(",")}); config mismatches: ${bad}; worker DTO identical: ${d1 === d2}; simulation identical: ${same}/3`)
 rust.close()
 process.exit(0)
