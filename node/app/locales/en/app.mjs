@@ -153,6 +153,7 @@ export default {
   "配置 @ 目标": "Setup @ target",
   "利润下限/天": "Profit (low)/day",
   "利润中值/天": "Profit (mid)/day",
+  "人均利润中值/天": "Mid profit/player/day",
   "利润上限/天": "Profit (high)/day",
   "经验/小时": "XP/h",
   "死亡/小时": "Deaths/h",
@@ -246,8 +247,8 @@ export default {
   // ---- Simulate
   "先在“队伍”页勾选出战成员": "Pick the party on the Team page first",
   "【模拟】{target}（{h} 小时 × {n} 次，{time}）": "[Simulation] {target} ({h} h × {n} runs, {time})",
-  "全队：利润 {profit}/天（中值 {mid}/天），经验 {xp}/小时，遭遇 {enc}/小时，死亡 {deaths}/小时":
-    "Party: profit {profit}/day (mid {mid}/day), XP {xp}/h, encounters {enc}/h, deaths {deaths}/h",
+  "全队：利润 {profit}/天（中值 {mid}/天，人均 {avg}/天），经验 {xp}/小时，遭遇 {enc}/小时，死亡 {deaths}/小时":
+    "Party: profit {profit}/day (mid {mid}/day, {avg}/day per player), XP {xp}/h, encounters {enc}/h, deaths {deaths}/h",
   "· {name}：利润 {profit}/天，收入 {rev}/天，消耗 {exp}/天，经验 {xp}/小时，死亡 {deaths}/小时，空蓝 {oom}":
     "· {name}: profit {profit}/day, revenue {rev}/day, expenses {exp}/day, XP {xp}/h, deaths {deaths}/h, out of mana {oom}",
   "时长（小时）": "Duration (hours)",
@@ -267,6 +268,7 @@ export default {
   "± 是 95% 范围": "± is the 95% range",
   "利润（下限）": "Profit (low)",
   "利润（中值）": "Profit (mid)",
+  "人均利润（中值）": "Profit per player (mid)",
   "掉落按买一价（直接卖给收购单）、消耗品按卖一价（直接从卖单买）算：不挂单、即买即卖时实际到手的利润": "Drops valued at the bid (selling instantly to buy orders), consumables at the ask (buying instantly from sell orders): what you actually make if you never place orders",
   "掉落和消耗品都按买一价和卖一价的中间价算：大致是挂单买卖、等成交时的利润": "Drops and consumables valued halfway between bid and ask: roughly what you make if you list orders and wait for them to fill",
   "/天": "/day",

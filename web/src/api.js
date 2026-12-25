@@ -106,6 +106,10 @@ export const randomSeedBase = () => 1 + Math.floor(Math.random() * 2 ** 31)
 export const qty = v => (v == null || !Number.isFinite(v) ? "—" : Math.abs(v) >= 1e4 ? money(v, 2) : v.toFixed(1))
 export const int = v => (v == null || !Number.isFinite(v) ? "—" : Math.round(v).toLocaleString())
 export const pct = v => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(1)}%`)
+/** Out-of-mana share worth a red number: anything that does not show as 0.0%. */
+export const oomBad = v => v >= 0.0005
+/** Team mid profit per hour ÷ members (from a result's metrics). */
+export const midPerMember = m => m.profitMidpointPerHour / Math.max(1, m.players?.length || 0)
 
 /** Hours as "x 小时" / "x 天". */
 export function duration(h) {

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from "vue"
 import { ElMessage } from "element-plus"
-import { COMBAT_SKILLS, attackName, call, ci, randomSeedBase, defaultExtra, defaultTarget, duration, int, itemName, money, monsterName, perDay, pct, qty, selectedMembers, store, targetLabel } from "../api.js"
+import { attackName, call, ci, COMBAT_SKILLS, defaultExtra, defaultTarget, duration, int, itemName, midPerMember, money, monsterName, oomBad, pct, perDay, qty, randomSeedBase, selectedMembers, store, targetLabel } from "../api.js"
 import { copyText, fileStamp, saveImage, stamp } from "../export.js"
 import { joinList, t } from "../i18n.js"
 import TargetPicker from "../components/TargetPicker.vue"
@@ -121,7 +121,7 @@ function summary() {
   const r = ran.value
   const lines = [t("【模拟】{target}（{h} 小时 × {n} 次，{time}）", { target: targetLabel(r.target), h: r.hours, n: r.seeds, time: stamp() })]
   const m = res.value.mean
-  lines.push(t("全队：利润 {profit}/天（中值 {mid}/天），经验 {xp}/小时，遭遇 {enc}/小时，死亡 {deaths}/小时", { profit: perDay(m.profitPerHour), mid: perDay(m.profitMidpointPerHour), xp: int(m.xpPerHour), enc: m.encountersPerHour.toFixed(1), deaths: m.deathsPerHour.toFixed(2) + ci(m, "deathsPerHour") }))
+  lines.push(t("全队：利润 {profit}/天（中值 {mid}/天，人均 {avg}/天），经验 {xp}/小时，遭遇 {enc}/小时，死亡 {deaths}/小时", { profit: perDay(m.profitPerHour), mid: perDay(m.profitMidpointPerHour), avg: perDay(midPerMember(m)), xp: int(m.xpPerHour), enc: m.encountersPerHour.toFixed(1), deaths: m.deathsPerHour.toFixed(2) + ci(m, "deathsPerHour") }))
   for (const p of rows.value)
     lines.push(t("· {name}：利润 {profit}/天，收入 {rev}/天，消耗 {exp}/天，经验 {xp}/小时，死亡 {deaths}/小时，空蓝 {oom}", { name: p.name, profit: perDay(p.profitPerHour), rev: perDay(p.revenuePerHour), exp: perDay(p.expensesPerHour), xp: int(p.xpPerHour), deaths: p.deathsPerHour.toFixed(2), oom: pct(p.outOfManaTimeRatio) }))
   return lines.join("\n")
@@ -154,6 +154,7 @@ function summary() {
         <div class="row" style="gap: 32px">
           <div><el-tooltip :content="t('掉落按买一价（直接卖给收购单）、消耗品按卖一价（直接从卖单买）算：不挂单、即买即卖时实际到手的利润')" placement="top"><span class="hint">{{ t("利润（下限）") }}</span></el-tooltip><div style="font-size: 22px">{{ perDay(res.mean.profitPerHour) }}{{ t("/天") }} <span class="muted">{{ ci(res.mean, "profitPerHour", v => money(v * 24)) }}</span></div></div>
           <div><el-tooltip :content="t('掉落和消耗品都按买一价和卖一价的中间价算：大致是挂单买卖、等成交时的利润')" placement="top"><span class="hint">{{ t("利润（中值）") }}</span></el-tooltip><div style="font-size: 22px">{{ perDay(res.mean.profitMidpointPerHour) }}{{ t("/天") }}</div></div>
+          <div>{{ t("人均利润（中值）") }}<div style="font-size: 22px">{{ perDay(midPerMember(res.mean)) }}{{ t("/天") }}</div></div>
           <div>{{ t("经验") }}<div style="font-size: 22px">{{ int(res.mean.xpPerHour) }}{{ t("/小时") }}</div></div>
           <div>
             <el-tooltip v-if="res.mean.dungeonTimes" placement="top">
@@ -182,9 +183,10 @@ function summary() {
           <el-table-column :label="t('收入/天')" align="right"><template #default="{ row }">{{ perDay(row.revenuePerHour) }}</template></el-table-column>
           <el-table-column :label="t('消耗/天')" align="right"><template #default="{ row }">{{ perDay(row.expensesPerHour) }}</template></el-table-column>
           <el-table-column :label="t('利润下限/天')" align="right"><template #default="{ row }">{{ perDay(row.profitPerHour) }}</template></el-table-column>
+          <el-table-column :label="t('利润中值/天')" align="right"><template #default="{ row }">{{ perDay(row.profitMidpointPerHour) }}</template></el-table-column>
           <el-table-column :label="t('利润上限/天')" align="right"><template #default="{ row }">{{ perDay(row.profitUpperPerHour) }}</template></el-table-column>
           <el-table-column :label="t('死亡/小时')" align="right"><template #default="{ row }">{{ row.deathsPerHour.toFixed(2) }}</template></el-table-column>
-          <el-table-column :label="t('空蓝时间')" align="right"><template #default="{ row }">{{ pct(row.outOfManaTimeRatio) }}</template></el-table-column>
+          <el-table-column :label="t('空蓝时间')" align="right"><template #default="{ row }"><span :class="{ bad: oomBad(row.outOfManaTimeRatio) }">{{ pct(row.outOfManaTimeRatio) }}</span></template></el-table-column>
         </el-table>
       </el-card>
       <el-card>

@@ -38,7 +38,7 @@ export default {
   "主要消耗（全队，卖一价）": "Main expenses (team, ask price)",
   "遭遇/小时": "Encounters/h",
   "【刷图推荐】{names}（每个目标 {h} 小时 × {n} 次，按{by}排序，{at}）": "[Zone ranking] {names} (each target {h} h × {n} runs, sorted by {by}, {at})",
-  "{i}. {name} T{tier}：利润 {p}/天（中值 {mid}/天），经验 {xp}/小时，死亡 {d}/小时": "{i}. {name} T{tier}: profit {p}/day (mid {mid}/day), XP {xp}/h, deaths {d}/h",
+  "{i}. {name} T{tier}：利润 {p}/天（中值 {mid}/天，人均 {avg}/天），经验 {xp}/小时，死亡 {d}/小时": "{i}. {name} T{tier}: profit {p}/day (mid {mid}/day, {avg}/day per player), XP {xp}/h, deaths {d}/h",
   "，主要收入 {item} {share}": ", main income {item} {share}",
   "队列": "Queue",
 

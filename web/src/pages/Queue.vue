@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from "vue"
 import { ElMessage } from "element-plus"
-import { defaultExtra, defaultTarget, int, perDay, selectedMembers, store, targetLabel } from "../api.js"
+import { defaultExtra, defaultTarget, int, midPerMember, perDay, selectedMembers, store, targetLabel } from "../api.js"
 import { t } from "../i18n.js"
 import JobRunner from "../components/JobRunner.vue"
 import TargetPicker from "../components/TargetPicker.vue"
@@ -59,10 +59,11 @@ function params() {
       <JobRunner name="queue" type="queue" :params="params" :label="t('运行队列')" @result="r => (result = r)" />
     </el-card>
     <el-card v-if="result?.rows">
-      <el-table :data="result.rows.map(r => ({ label: r.label, ...r.metrics }))" size="small">
+      <el-table :data="result.rows.map(r => ({ label: r.label, ...r.metrics, midPerMember: midPerMember(r.metrics) }))" size="small">
         <el-table-column prop="label" :label="t('配置 @ 目标')" min-width="260" />
         <el-table-column prop="profitPerHour" :label="t('利润下限/天')" sortable align="right"><template #default="{ row }">{{ perDay(row.profitPerHour) }}</template></el-table-column>
         <el-table-column prop="profitMidpointPerHour" :label="t('利润中值/天')" sortable align="right"><template #default="{ row }">{{ perDay(row.profitMidpointPerHour) }}</template></el-table-column>
+        <el-table-column prop="midPerMember" :label="t('人均利润中值/天')" sortable align="right" min-width="110"><template #default="{ row }">{{ perDay(row.midPerMember) }}</template></el-table-column>
         <el-table-column prop="xpPerHour" :label="t('经验/小时')" sortable align="right"><template #default="{ row }">{{ int(row.xpPerHour) }}</template></el-table-column>
         <el-table-column prop="deathsPerHour" :label="t('死亡/小时')" sortable align="right"><template #default="{ row }">{{ row.deathsPerHour.toFixed(2) }}</template></el-table-column>
       </el-table>
