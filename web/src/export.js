@@ -1,4 +1,4 @@
-// Sharing results: copy a plain-text summary, or save a part of the page as a PNG.
+// Sharing results: copy a plain-text summary, save a part of the page as a PNG, or download data as JSON.
 import { ElMessage, ElMessageBox } from "element-plus"
 import { h } from "vue"
 import { t } from "./i18n.js"
@@ -31,6 +31,13 @@ export async function saveImage(el, name) {
   } catch (e) {
     ElMessage.error(t("保存图片失败：{msg}", { msg: e.message || e }))
   }
+}
+
+/** Downloads `data` as `name`.json. */
+export function saveJson(data, name) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }))
+  Object.assign(document.createElement("a"), { href: url, download: `${name}.json` }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 const pad = n => String(n).padStart(2, "0")

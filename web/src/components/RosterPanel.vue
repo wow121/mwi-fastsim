@@ -8,6 +8,7 @@ import { ElMessage, ElMessageBox } from "element-plus"
 import { call, clone, itemName, loadRoster, loadState, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
 import { addToParty, charView, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, openMember as openMemberView, openSaved, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
+import { fileStamp, saveJson } from "../export.js"
 import PasteImport from "./PasteImport.vue"
 
 const DND = "application/x-fastsim-roster"
@@ -80,6 +81,12 @@ async function dismissPending() {
 
 async function add(c, x = null, before = null) {
   await addToParty(c.name, x, before, c.configs[0]?.config).catch(() => {})
+}
+
+// ---- the party as a JSON file, same shape as the stored team: { members, selected, settings }
+function exportParty() {
+  const members = clone(party.value)
+  saveJson({ format: "mwi-fastsim-team", members, selected: members.map(m => String(m.id)), settings: clone(store.team.settings || {}) }, `mwi-fastsim-team-${fileStamp()}`)
 }
 
 // ---- one character from pasted JSON (PasteImport.vue)
@@ -177,6 +184,7 @@ async function dropList(e) {
 
     <div class="roster-title">
       <b>{{ t("出战队伍") }}</b><span class="muted">{{ party.length }}/{{ MAX }}</span>
+      <el-button size="small" text type="primary" style="margin-left: auto" :disabled="!party.length" @click="exportParty">{{ t("导出队伍为 JSON") }}</el-button>
     </div>
     <div class="roster-party" :class="{ over: over === 'party' }" @dragover.prevent="over = 'party'" @dragleave="over = null" @drop.prevent="dropParty($event)">
       <div v-for="(m, i) in party" :key="m.id" class="roster-card clickable" :class="{ active: activeMember === String(m.id) }" draggable="true"

@@ -22,6 +22,7 @@ export default {
   "替换当前队伍": "Replace the party",
   "忽略": "Ignore",
   "出战队伍": "Party",
+  "导出队伍为 JSON": "Export party as JSON",
   "移出队伍": "Take out of the party",
   "把下面的角色拖到这里（最多 5 人）": "Drag characters here from the list below (up to 5)",
   "每人保留最近 {n} 份配置": "last {n} configs each",
