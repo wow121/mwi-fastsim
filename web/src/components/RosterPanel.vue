@@ -8,7 +8,7 @@ import { ElMessage, ElMessageBox } from "element-plus"
 import { call, clone, itemName, loadRoster, loadState, saveTeam, store } from "../api.js"
 import { dateTime, joinList, t, tk } from "../i18n.js"
 import { addToParty, charView, configKey, isSelected, MAX_PARTY as MAX, memberByName, nameKey, openMember as openMemberView, openSaved, partyMembers, removeFromParty, reorder, SOURCE } from "../roster.js"
-import { fileStamp, saveJson } from "../export.js"
+import { copyText } from "../export.js"
 import PasteImport from "./PasteImport.vue"
 
 const DND = "application/x-fastsim-roster"
@@ -83,10 +83,10 @@ async function add(c, x = null, before = null) {
   await addToParty(c.name, x, before, c.configs[0]?.config).catch(() => {})
 }
 
-// ---- the party as a JSON file, same shape as the stored team: { members, selected, settings }
-function exportParty() {
+// ---- the party as JSON on the clipboard, same shape as the stored team: { members, selected, settings }
+async function exportParty() {
   const members = clone(party.value)
-  saveJson({ format: "mwi-fastsim-team", members, selected: members.map(m => String(m.id)), settings: clone(store.team.settings || {}) }, `mwi-fastsim-team-${fileStamp()}`)
+  await copyText(JSON.stringify({ format: "mwi-fastsim-team", members, selected: members.map(m => String(m.id)), settings: store.team.settings || {} }))
 }
 
 // ---- one character from pasted JSON (PasteImport.vue)
