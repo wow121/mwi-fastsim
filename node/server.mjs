@@ -204,6 +204,11 @@ function checkDTO(st, team) {
   return { ok: diffs.length === 0, summary: diffs.length ? t("{n} 处不一致", { n: diffs.length }) : t("与网站生成的数据完全一致"), diffs: diffs.slice(0, 50) }
 }
 
+function gameScriptVersion() {
+  const env = readJson(path.join(DATA, "game-envelope.json"), null)
+  return env ? String(env.scriptVersion || "0") : null
+}
+
 async function api(req, url, body) {
   const p = url.pathname
   if (p === "/api/lang" && req.method === "PUT") return { lang: setLang(body.lang) }
@@ -212,6 +217,8 @@ async function api(req, url, body) {
       team: loadTeam(),
       engine: ctx ? { mode: ctx.mode, gameVersion: ctx.m.version, bundled: ctx.m.envelope.source === "bundled", gameData: ctx.gdHash, threads: THREADS, test: useTest, testAvailable: fs.existsSync(TEST_DATA) } : null,
       market: market ? { timestamp: market.timestamp } : null,
+      // userscript that sent the last party (before 0.5.5 it did not say); null: none yet
+      scriptVersion: gameScriptVersion(),
     }
   }
   if (p === "/api/sync" && req.method === "POST") {

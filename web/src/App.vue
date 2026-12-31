@@ -9,6 +9,7 @@ import zhCn from "element-plus/es/locale/lang/zh-cn"
 import enEl from "element-plus/es/locale/lang/en"
 import { ElMessage } from "element-plus"
 import { commit, releases, version } from "./changelog.js"
+import { MIN_SCRIPT, scriptNotice } from "./script-version.js"
 
 const route = useRoute()
 const elLocale = computed(() => (lang.value === "en" ? enEl : zhCn))
@@ -46,6 +47,7 @@ async function takeUserscript(e) {
   const d = e.data
   if (e.origin === location.origin && d?.source === "mwi-fastsim-ironcow-userscript" && d.type === "ironcow") return onIroncow(d)
   if (e.origin !== location.origin || d?.source !== "mwi-fastsim-userscript" || d.type !== "data") return
+  store.script = { script: String(d.scriptVersion || "0"), capture: d.game ? String(d.game.body?.envelope?.scriptVersion || "0") : null }
   await onIroncowParties(d.ironcow)
   const seen = Number(localStorage.getItem("fastsim-userscript-seen") || 0)
   const items = [["game", "/api/game", tk("游戏")], ["site", "/api/sync", tk("模拟网站")]].filter(([k]) => d[k] && d[k].capturedAt > seen)
@@ -129,6 +131,19 @@ function toggleRoster() {
 const showRoster = computed(() => store.loaded && !route.path.startsWith("/ironcow"))
 const engineLabel = e => (e.mode === "rust" ? t("Rust 原生") : e.mode === "wasm" || String(e.mode).startsWith("wasm") ? t("Rust wasm（浏览器）") : t("原版 JS"))
 const SCRIPT_URL = "https://github.com/wow121/mwi-fastsim/raw/main/userscript/mwi-fastsim.user.js"
+// the old 铁牛导入 script's address serves the same script; whoever installed that one updates it there
+const SCRIPT_URL_OLD = SCRIPT_URL.replace("mwi-fastsim.user.js", "mwi-fastsim-ironcow.user.js")
+// closed notices stay closed until the tool needs a newer script again
+const NOTICE_KEY = "fastsim-script-notice-closed"
+const noticeClosed = ref(localStorage.getItem(NOTICE_KEY) || "")
+const notice = computed(() => {
+  const n = scriptNotice(store.script)
+  return n && noticeClosed.value !== `${n}:${MIN_SCRIPT}` ? n : null
+})
+function closeNotice() {
+  noticeClosed.value = `${notice.value}:${MIN_SCRIPT}`
+  localStorage.setItem(NOTICE_KEY, noticeClosed.value)
+}
 const REPO_URL = "https://github.com/wow121/mwi-fastsim"
 const bundledClosed = ref((() => {
   try {
@@ -250,6 +265,14 @@ if (lastSeen.value === null) {
       <el-alert v-if="store.engine?.bundled && !store.team?.members?.length && !bundledClosed" type="info" show-icon @close="closeBundled"
         :title="t('正在使用内置的游戏数据（{v}），装备获取成本等功能可以直接用。模拟和优化要用你自己的队伍：安装油猴脚本后打开一次游戏页面，会自动同步最新的游戏数据和队伍。', { v: store.engine.gameVersion })">
         <el-link type="primary" :href="SCRIPT_URL" target="_blank">{{ t("安装油猴脚本") }}</el-link>
+      </el-alert>
+      <el-alert v-if="notice" type="warning" show-icon class="script-notice" @close="closeNotice"
+        :title="notice === 'update' ? t('油猴脚本有新版本（{v}），部分新功能需要更新后才能用。', { v: MIN_SCRIPT }) : t('油猴脚本已更新，但现在的数据还是旧脚本读的：刷新一次游戏页面，会自动重新同步。')">
+        <template v-if="notice === 'update'">
+          <el-link type="primary" :href="SCRIPT_URL" target="_blank">{{ t("点这里更新脚本") }}</el-link>
+          <span>{{ t("，更新后刷新游戏页面和本页。") }}{{ t("装的是「铁牛导入旧地址」那一份，就") }}</span>
+          <el-link type="primary" :href="SCRIPT_URL_OLD" target="_blank">{{ t("更新那一份") }}</el-link>
+        </template>
       </el-alert>
       <el-alert v-if="error && !noData" type="error" :title="(store.mode === 'browser' ? t('浏览器引擎启动失败') : t('连接本地服务失败')) + t('：') + error" show-icon :closable="false" />
       <!-- keyed by language: pages remount and fetch their names again after a switch -->

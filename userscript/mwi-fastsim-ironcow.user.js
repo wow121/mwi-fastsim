@@ -2,7 +2,7 @@
 // @name         MWI 战斗工具（铁牛导入旧地址）
 // @name:en      MWI Combat Tools (old ironcow import address)
 // @namespace    mwi-fastsim-ironcow
-// @version      0.5.4
+// @version      0.5.5
 // @description  游戏页面：读取当前角色和队友数据发给本地工具 / 网页版（铁牛角色自动进铁牛队伍）；战斗模拟网站：模拟转发到本地 Rust 引擎加速。和「MWI 战斗工具」是同一个脚本，两个都装时只有一个生效，可以卸载其中一个
 // @description:en Game page: reads your character and teammates for the local tool / web version (wow121.github.io/mwi-fastsim); ironcow characters go to the ironcow team; combat sim site: runs simulations on the local Rust engine. Same script as "MWI Combat Tools": with both installed only one runs, either can be uninstalled
 // 网页版：https://wow121.github.io/mwi-fastsim/ ；部署在自己的域名上、或在本机静态运行（如 http://localhost:5173）时，照下面的写法加一行 @match。
@@ -35,6 +35,8 @@
   const CLAIM = "data-fastsim-claimed"
   if (document.documentElement.hasAttribute(CLAIM)) return
   document.documentElement.setAttribute(CLAIM, "1")
+  // reported to the tool, which asks for an update when it needs a newer script (= @version, see test-script-version.mjs)
+  const SCRIPT_VERSION = "0.5.5"
   const SERVER = "http://127.0.0.1:8765"
   const W = typeof unsafeWindow !== "undefined" ? unsafeWindow : window
   const isGame = /milkywayidle(cn)?\.com$/.test(location.hostname)
@@ -97,7 +99,7 @@
     W.addEventListener("message", e => {
       if (e.origin !== location.origin || e.data?.source !== "mwi-fastsim-page" || e.data.type !== "hello") return
       GM_setValue(TOOL_URL, location.href.split("#")[0])
-      const data = { source: "mwi-fastsim-userscript", type: "data", game: GM_getValue(GAME_KEY, null), site: GM_getValue(SITE_KEY, null), ironcow: Object.values(GM_getValue(IRONCOW_KEY, {}) || {}) }
+      const data = { source: "mwi-fastsim-userscript", type: "data", scriptVersion: SCRIPT_VERSION, game: GM_getValue(GAME_KEY, null), site: GM_getValue(SITE_KEY, null), ironcow: Object.values(GM_getValue(IRONCOW_KEY, {}) || {}) }
       W.postMessage(JSON.parse(JSON.stringify(data)), location.origin)
     })
   }
@@ -328,7 +330,7 @@
         if (c && c.payload) members.push({ characterName: name, isCurrent: false, format: "shareable-profile", payload: { profile: c.payload } })
         else missing.push(name)
       }
-      return { schemaVersion: 1, capturedAt: Date.now(), source: "milkywayidle", currentCharacter: current, members, missingMembers: missing }
+      return { schemaVersion: 1, scriptVersion: SCRIPT_VERSION, capturedAt: Date.now(), source: "milkywayidle", currentCharacter: current, members, missingMembers: missing }
     }
 
     // --- send ----------------------------------------------------------------------------

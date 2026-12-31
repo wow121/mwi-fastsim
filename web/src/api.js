@@ -33,6 +33,8 @@ export const store = reactive({
   team: { members: [], selected: [], settings: {} },
   engine: null,
   market: null,
+  // userscript versions, for the update notice (script-version.js): the running one, the one that read the game data
+  script: { script: null, capture: null },
   options: null,
   loadouts: [],
   // every imported character with its last configs, and the imported party waiting to be used
@@ -49,6 +51,8 @@ export async function loadState() {
   store.team = st.team
   store.engine = st.engine
   store.market = st.market
+  // local server: only the version that sent the last party is known
+  if (st.scriptVersion !== undefined) store.script = { script: st.scriptVersion, capture: st.scriptVersion }
   store.options = opts
   store.loadouts = loadouts
   store.roster = await call("GET", "/api/roster").catch(() => store.roster)
