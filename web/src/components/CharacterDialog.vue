@@ -124,6 +124,18 @@ function clearTalisman(k) {
   m.talismans = m.talismans.map((x, i) => (i === k ? null : x))
   dirty.value = true
 }
+// one of the character's loadouts from the game: fills in the draft, "保存修改" keeps it. Parts the
+// (older) userscript did not send stay as they are.
+function applyLoadout(id) {
+  const m = member.value
+  const l = m.loadouts?.find(x => x.id === id)
+  if (!l) return
+  const { equipment, abilities, food, drinks, talismans, triggerMap } = clone(l)
+  Object.assign(m, { equipment, abilities }, food && { food }, drinks && { drinks }, talismans && { talismans })
+  m.triggerMap = { ...(m.triggerMap || {}), ...triggerMap }
+  dirty.value = true
+  ElMessage.success(t("已填入配装「{name}」，点「保存修改」生效", { name: l.name }))
+}
 const fmtMod = (x, v) => (x.isPercent ? `+${(v * 100).toFixed(2).replace(/\.?0+$/, "")}%` : `+${Number(v.toFixed(2))}`)
 function modValue(k, j) {
   const m = mod(k, j)
@@ -179,6 +191,9 @@ function revert() {
           <el-tag :type="isSelected(teamMember) ? 'success' : 'info'">{{ isSelected(teamMember) ? t("出战") : t("不在出战队伍") }}</el-tag>
           <el-button size="small" text type="primary" @click="toggleParty">{{ isSelected(teamMember) ? t("移出队伍") : t("加入出战队伍") }}</el-button>
           <span style="flex: 1" />
+          <el-select v-if="member?.loadouts?.length" :model-value="null" :placeholder="t('套用游戏里的配装')" size="small" style="width: 170px" @update:model-value="applyLoadout">
+            <el-option v-for="l in member.loadouts" :key="l.id" :label="l.name || t('配装 {id}', { id: l.id })" :value="l.id" />
+          </el-select>
           <el-tag v-if="dirty" type="warning">{{ t("未保存") }}</el-tag>
           <el-button size="small" :disabled="!dirty" @click="revert">{{ t("撤销修改") }}</el-button>
           <el-button size="small" type="primary" :disabled="!dirty" @click="save">{{ t("保存修改") }}</el-button>

@@ -2,7 +2,7 @@
 // @name         MWI 战斗工具
 // @name:en      MWI Combat Tools
 // @namespace    mwi-fastsim
-// @version      0.5.3
+// @version      0.5.4
 // @description  游戏页面：读取当前角色和队友数据发给本地工具 / 网页版（铁牛角色自动进铁牛队伍）；战斗模拟网站：模拟转发到本地 Rust 引擎加速
 // @description:en Game page: reads your character and teammates for the local tool / web version (wow121.github.io/mwi-fastsim); ironcow characters go to the ironcow team; combat sim site: runs simulations on the local Rust engine
 // 网页版：https://wow121.github.io/mwi-fastsim/ ；部署在自己的域名上、或在本机静态运行（如 http://localhost:5173）时，照下面的写法加一行 @match。
@@ -720,7 +720,9 @@
       const loadouts = []
       for (const [k, l] of entriesOf(s.characterLoadoutDict))
         if (l && l.actionTypeHrid === "/action_types/combat")
-          loadouts.push({ id: Number(l.id ?? k), name: String(l.name || ""), useExactEnhancement: !!l.useExactEnhancement, wearableMap: plain(l.wearableMap) || {}, abilityMap: plain(l.abilityMap) || {}, abilityCombatTriggersMap: plain(l.abilityCombatTriggersMap) ?? null })
+          loadouts.push({ id: Number(l.id ?? k), name: String(l.name || ""), useExactEnhancement: !!l.useExactEnhancement, wearableMap: plain(l.wearableMap) || {}, abilityMap: plain(l.abilityMap) || {}, abilityCombatTriggersMap: plain(l.abilityCombatTriggersMap) ?? null,
+            isDefault: !!l.isDefault, ordinal: Number(l.ordinal) || 0, foodItemHrids: plain(l.foodItemHrids) ?? null, drinkItemHrids: plain(l.drinkItemHrids) ?? null,
+            consumableCombatTriggersMap: plain(l.consumableCombatTriggersMap) ?? null, talismanIdMap: plain(l.talismanIdMap) ?? null })
       const combat = entriesOf(s.characterSkillMap).find(([k]) => k === "/skills/combat")
       const lab = s.characterLabyrinth || {}
       return {

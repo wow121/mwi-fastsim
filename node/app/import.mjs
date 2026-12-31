@@ -259,6 +259,67 @@ function parseWearable(v) {
 }
 
 /**
+ * Reads the game's loadouts (as the userscript's page snapshot sends them) into config parts:
+ * equipment with the highest owned enhancement unless the loadout uses exact levels, abilities at the
+ * learned level, triggers (the character's own where the loadout has no trigger config).
+ */
+function loadoutReader(m, owned, levels, globalTriggers) {
+  const maps = m.$e
+  const maxEnh = new Map()
+  for (const o of owned || []) maxEnh.set(o.itemHrid, Math.max(maxEnh.get(o.itemHrid) ?? -1, o.enhancementLevel))
+  const triggersOf = (own, hrids) => {
+    // a loadout with its own trigger config: an ability / consumable missing from it has no conditions
+    const custom = own && typeof own === "object" && Object.keys(own).length > 0
+    const out = {}
+    for (const h of hrids) {
+      if (!h) continue
+      if (custom) out[h] = has(own, h) ? normalizeConditions(m, list(own[h])) : []
+      else if (globalTriggers?.[h]) out[h] = globalTriggers[h]
+    }
+    return out
+  }
+  const config = (l, skipSlots = []) => {
+    const equipment = Object.fromEntries(SLOT_KEYS.map(k => [k, { itemHrid: "", enhancementLevel: 0 }]))
+    for (const [loc, v] of Object.entries(l.wearableMap || {})) {
+      const w = parseWearable(v)
+      const slot = slotOf(maps, loc)
+      if (!w || !slot || skipSlots.includes(slot)) continue
+      equipment[slot] = { itemHrid: w.itemHrid, enhancementLevel: l.useExactEnhancement || !maxEnh.has(w.itemHrid) ? w.enhancementLevel : maxEnh.get(w.itemHrid) }
+    }
+    const abilities = Array.from({ length: ABILITY_SLOTS }, (_, i) => {
+      const h = alias(l.abilityMap?.[i + 1] ?? l.abilityMap?.[String(i + 1)] ?? "")
+      return { abilityHrid: h, level: h ? levels[h] || 1 : 1 }
+    })
+    return { equipment, abilities, triggerMap: triggersOf(l.abilityCombatTriggersMap, abilities.map(a => a.abilityHrid)) }
+  }
+  return { config, triggersOf }
+}
+
+/**
+ * The character's combat loadouts, in the game's order, for the character dialog's "套用配装":
+ * { id, name, isDefault, equipment, abilities, triggerMap, food, drinks, talismans }. Older userscripts
+ * send no consumables / talismans: those keys are left out then, and applying keeps the current ones.
+ */
+function combatLoadouts(m, st, owned, levels, globalTriggers, library) {
+  if (!Array.isArray(st?.loadouts)) return undefined
+  const read = loadoutReader(m, owned, levels, globalTriggers)
+  return st.loadouts.filter(l => l && typeof l === "object")
+    .sort((a, b) => num(a.ordinal, 0) - num(b.ordinal, 0) || Number(a.id) - Number(b.id))
+    .map(l => {
+      const out = { id: Number(l.id), name: String(l.name || ""), isDefault: !!l.isDefault, ...read.config(l) }
+      const three = v => [0, 1, 2].map(i => String(v[i] || ""))
+      if (l.foodItemHrids) out.food = three(l.foodItemHrids)
+      if (l.drinkItemHrids) out.drinks = three(l.drinkItemHrids)
+      Object.assign(out.triggerMap, read.triggersOf(l.consumableCombatTriggersMap, [...(out.food || []), ...(out.drinks || [])]))
+      if (l.talismanIdMap) out.talismans = Array.from({ length: TALISMAN_SLOTS }, (_, i) => {
+        const id = Number(l.talismanIdMap[i + 1]) || 0
+        return (id && (library || []).find(x => Number(x.id) === id)) || null
+      })
+      return out
+    })
+}
+
+/**
  * Labyrinth settings of the logged-in character (the userscript's snapshot of the page state, as
  * the labyrinth calculator reads it): per labyrinth monster the loadout set for that room type
  * (equipment with the highest owned enhancement unless the loadout uses exact levels, abilities,
@@ -267,31 +328,8 @@ function parseWearable(v) {
 function labyrinthFromState(m, st, owned, levels, globalTriggers, e, skillLevels) {
   const maps = m.$e
   if (!st || typeof st !== "object") return undefined
-  const maxEnh = new Map()
-  for (const o of owned || []) maxEnh.set(o.itemHrid, Math.max(maxEnh.get(o.itemHrid) ?? -1, o.enhancementLevel))
-  const config = l => {
-    const equipment = Object.fromEntries(SLOT_KEYS.map(k => [k, { itemHrid: "", enhancementLevel: 0 }]))
-    for (const [loc, v] of Object.entries(l.wearableMap || {})) {
-      const w = parseWearable(v)
-      const slot = slotOf(maps, loc)
-      // task badges do nothing in the labyrinth
-      if (!w || !slot || slot === "trinket") continue
-      equipment[slot] = { itemHrid: w.itemHrid, enhancementLevel: l.useExactEnhancement || !maxEnh.has(w.itemHrid) ? w.enhancementLevel : maxEnh.get(w.itemHrid) }
-    }
-    const abilities = Array.from({ length: ABILITY_SLOTS }, (_, i) => {
-      const h = alias(l.abilityMap?.[i + 1] ?? l.abilityMap?.[String(i + 1)] ?? "")
-      return { abilityHrid: h, level: h ? levels[h] || 1 : 1 }
-    })
-    // a loadout with its own trigger config: an ability missing from it has no conditions
-    const own = l.abilityCombatTriggersMap && typeof l.abilityCombatTriggersMap === "object" && Object.keys(l.abilityCombatTriggersMap).length > 0
-    const triggerMap = {}
-    for (const a of abilities) {
-      if (!a.abilityHrid) continue
-      if (own) triggerMap[a.abilityHrid] = has(l.abilityCombatTriggersMap, a.abilityHrid) ? normalizeConditions(m, list(l.abilityCombatTriggersMap[a.abilityHrid])) : []
-      else if (globalTriggers?.[a.abilityHrid]) triggerMap[a.abilityHrid] = globalTriggers[a.abilityHrid]
-    }
-    return { equipment, abilities, triggerMap }
-  }
+  // task badges do nothing in the labyrinth
+  const config = l => loadoutReader(m, owned, levels, globalTriggers).config(l, ["trinket"])
   const loadouts = list(st.loadouts).filter(l => l && typeof l === "object").sort((a, b) => Number(a.id) - Number(b.id))
   const setting = st.setting && typeof st.setting === "object" ? st.setting : {}
   const monsters = {}
@@ -466,6 +504,8 @@ function normalizePlayer(m, e, base) {
   if (Array.isArray(owned)) a.ownedEquipment = clone(owned)
   const lab = i.labyrinth ?? n.labyrinth
   if (lab && typeof lab === "object") a.labyrinth = clone(lab)
+  const ls = i.loadouts ?? n.loadouts
+  if (Array.isArray(ls)) a.loadouts = clone(ls)
   const tl = i.talismans ?? n.talismans
   a.talismans = Array.from({ length: TALISMAN_SLOTS }, (_, k) => (Array.isArray(tl) && tl[k] ? talismanEntry(tl[k]) : null))
   const lib = i.talismanLibrary ?? n.talismanLibrary
@@ -511,6 +551,8 @@ function fromCurrentCharacter(m, e, base) {
   }
   const lab = labyrinthFromState(m, e?.labyrinthState, p.ownedEquipment, p.abilityLevelMap, p.triggerMap, e, p.levels)
   if (lab) p.labyrinth = lab
+  const ls = combatLoadouts(m, e?.labyrinthState, p.ownedEquipment, p.abilityLevelMap, p.triggerMap, p.talismanLibrary)
+  if (ls) p.loadouts = ls
   return { ...normalizePlayer(m, p, base), talismansFromGame: !!tl }
 }
 

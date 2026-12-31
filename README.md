@@ -137,6 +137,7 @@ userscript/        油猴脚本（mwi-fastsim-ironcow.user.js 是旧铁牛导入
 |---|---|
 | `node wasm-check.mjs` | WebAssembly 引擎与原生引擎的结果逐项一致 |
 | `node test-import.mjs` | 游戏数据导入的往返测试 |
+| `node test-loadouts.mjs` | 游戏配装的读取和导入测试 |
 | `node browser-test.mjs` | 用无头 Edge / Chrome 运行浏览器版，和本地服务的结果比对 |
 | `node check-prims.mjs` | Rust 的随机数和 `pow` 与 V8 逐位比对 |
 | `node engine-diff.mjs <旧引擎>` | 改引擎后：同一队伍在多个区域、难度、种子下，新旧两个原生引擎的结果逐字节一致（旧引擎用 `git archive` 取出旧版本单独编译） |
