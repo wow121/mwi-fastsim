@@ -205,11 +205,12 @@ function talismanEntry(x) {
 }
 
 /**
- * Talismans of a character (init_character_data `characterTalismans`; slotIndex 0 = not slotted,
+ * Talismans of a character (init_character_data `characterTalismans`, a shared profile's
+ * `slottedTalismans` (only the slotted ones); slotIndex 0 = not slotted,
  * 1..3 = belt slot) -> { slotted: [entry | null] × 3, library: combat talismans the character owns }.
  */
 function talismansFrom(src) {
-  const all = list(src?.characterTalismans ?? src?.talismans ?? src?.equippedTalismans)
+  const all = list(src?.characterTalismans ?? src?.slottedTalismans ?? src?.talismans ?? src?.equippedTalismans)
   if (!all.length && !has(src, "characterTalismans")) return undefined
   const slotted = Array.from({ length: TALISMAN_SLOTS }, () => null)
   const library = []
@@ -601,7 +602,6 @@ function fromSharedProfile(m, payload, base) {
   }
   const tm = sharedTriggerMap(m, ls)
   if (tm !== undefined) p.triggerMap = tm
-  // teammates: the profile's talisman field is not known yet (test server); take it when present
   const tl = talismansFrom(e)
   if (tl && tl.slotted.some(Boolean)) p.talismans = tl.slotted
   const h = houseRooms(e, base)

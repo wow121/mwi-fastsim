@@ -53,9 +53,12 @@ function current(c) {
     characterInfo: Object.fromEntries(Object.entries(c.labyrinthUpgrades || {}).map(([k, v]) => [`labyrinth${k[0].toUpperCase()}${k.slice(1)}Level`, v])),
     ...common(c),
     characterItems: Object.entries(c.equipment).filter(([, e]) => e.itemHrid).map(([s, e]) => ({ itemLocationHrid: loc(s, e.itemHrid), itemHrid: e.itemHrid, enhancementLevel: e.enhancementLevel, count: 1 })),
+    characterTalismans: slotted(c),
     combatUnit: { combatAbilities: c.abilities.map((a, i) => (a.abilityHrid ? { abilityHrid: a.abilityHrid, level: a.level, slotNumber: i } : null)).filter(Boolean) },
   }
 }
+// slotted talismans in the game's form, for a teammate's profile
+const slotted = c => (c.talismans || []).map((x, i) => x && { id: x.id ?? i + 1, talismanTypeHrid: "/talisman_types/combat", slotIndex: i + 1, modifiers: x.modifiers }).filter(Boolean)
 function shared(c) {
   const all = common(c)
   return {
@@ -68,6 +71,7 @@ function shared(c) {
     consumableCombatTriggersMap: all.consumableCombatTriggersMap, abilityCombatTriggersMap: all.abilityCombatTriggersMap,
     characterHouseRoomMap: all.characterHouseRoomMap,
     characterAchievements: all.characterAchievements,
+    slottedTalismans: slotted(c),
     characterGuildBuffMap: all.characterGuildBuffMap, guildBuildingLevelMap: all.guildBuildingLevelMap,
   }
 }

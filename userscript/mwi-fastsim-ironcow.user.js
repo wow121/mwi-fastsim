@@ -216,7 +216,7 @@
         : ["name", "characterName", "sharableCharacter", "characterSkills", "wearableItemMap", "equippedAbilities", "characterAbilities", "characterAbilityMap", "abilityMap", "combatAbilityMap", "actionTypeFoodSlotsMap", "actionTypeDrinkSlotsMap", "consumableCombatTriggersMap", "abilityCombatTriggersMap", "currentCombatLoadout", "combatLoadout", "currentLoadout", "loadout", "characterLoadoutMap", "characterHouseRoomMap", "characterAchievements", "characterGuildBuffMap", "guildBuildingLevelMap", "communityBuffTypeMap", "communityBuffMap", "communityBuffs"]
       const out = {}
       for (const k of fields) if (Object.prototype.hasOwnProperty.call(src, k)) out[k] = clone(src[k])
-      // talismans (belt update): the field names of a teammate's profile are not known yet, keep any
+      // a teammate's talismans (`slottedTalismans`): keep any talisman field
       for (const k of Object.keys(src)) {
         if (!/talisman/i.test(k) || Object.prototype.hasOwnProperty.call(out, k)) continue
         try { if (JSON.stringify(src[k]).length <= 50000) out[k] = clone(src[k]) } catch {}
